@@ -1,0 +1,1 @@
+{"version":"0.0.1","configurations":[{"name":"scp096","runtimeExecutable":"/bin/sh","runtimeArgs":["-c","/Users/bgaurav/Desktop/scp096-bomber/sync.sh && cd /tmp/scp096 && exec python3 serve.py 8871"],"port":8871}]}
