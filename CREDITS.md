@@ -17,7 +17,7 @@
 Changes: re-materialed the UH-60 (its spec-gloss material is no longer supported by three.js), lowered the guards' arms from the T-pose, scaled everything to real size. Trees, the wrecked transport, the forward base and the terrain are generated in code.
 
 ## Textures and sky (Poly Haven, CC0)
-forest_floor, rock_face_03, burned_ground_01, kloofendal_overcast_puresky (HDRI) — https://polyhaven.com
+forest_floor, rock_face_03, burned_ground_01, aerial_grass_rock, aerial_rocks_02, snow_field_aerial, kloofendal_28d_misty_puresky (HDRI) — https://polyhaven.com
 
 ## Sounds
 | File | Source | Licence |

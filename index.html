@@ -52,6 +52,10 @@ kbd{font:11px var(--mono);border:1px solid #3a4a3e;border-bottom-width:2px;paddi
 .btn[disabled]{background:#3a4a3e;color:#8a9a8e;cursor:wait}
 .warn{color:#ffb4ac}
 #load{font:12px var(--mono);color:var(--hudDim);margin-top:8px;min-height:1em}
+.gfx{margin-top:16px;font:12px var(--mono);color:#9fb8a5;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.gfx label{color:var(--hud);letter-spacing:.18em;font-size:11px}
+.gfx select{font:12px var(--mono);background:#18201b;color:#fff;border:1px solid #3a4a3e;padding:4px 6px}
+.gfx span{color:#6f7a72;font-size:11px}
 .credits{font:10.5px/1.5 var(--mono);color:#7d8b80;margin-top:14px}
 .credits a{color:#9fb8a5}
 #end .doc{max-width:760px;width:100%}
@@ -116,6 +120,7 @@ kbd{font:11px var(--mono);border:1px solid #3a4a3e;border-bottom-width:2px;paddi
         <tr><td><kbd>1</kbd><kbd>2</kbd> <kbd>Tab</kbd></td><td>chase / cockpit view · big map · drag the mouse to look around</td></tr>
         <tr><td><kbd>H</kbd> <kbd>Esc</kbd></td><td>hover hold (auto-level) · pause</td></tr>
       </table>
+      <div class="gfx"><label for="gfx">GRAPHICS</label> <select id="gfx"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low (older laptops)</option></select> <span>changing it reloads the page</span></div>
       <button class="btn" id="go" disabled>LOADING…</button>
       <div id="load"></div>
       <div class="credits">Models: SCP-096 and Foundation guard by ThatJamGuy (CC BY 4.0) · UH-60M by Yi Tsung Lee (CC BY 4.0) · textures and HDRI from Poly Haven (CC0) · recorded sounds from BigSoundBank (CC0) , Wikimedia Commons (CC BY 3.0) and Flixberry Entertainment on OpenGameArt (wind, CC BY 3.0). SCP-096 was created by Dr Dan for the SCP Wiki (CC BY-SA 3.0). Full list in CREDITS.md.</div>

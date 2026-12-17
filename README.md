@@ -5,7 +5,11 @@ You fly the UH-60M **"HAMMER 2"** for MTF Nu-7. SCP-096 broke out of a crashed t
 **The one rule:** nobody sees its face. That includes your eyes *and* the nose camera. Zooming the camera onto its face, or hovering in front of it, fills the FACE EXPOSURE bar. At 100% it screams, and then it comes for you.
 
 ## Play
-Double-click **`play.command`** (or run `python3 serve.py` in this folder and open http://localhost:8871). It has to be served, not opened as a file.
+**Online:** https://bnaunidh.github.io/96game/
+
+**Offline:** double-click **`play.command`** (or run `python3 serve.py` in this folder and open http://localhost:8871). It has to be served, not opened as a file.
+
+**Graphics:** pick High / Medium / Low on the title screen (or add `?q=low` to the URL). Resolution also adjusts itself to hold the frame rate.
 
 ## Controls
 | Keys | |
