@@ -691,10 +691,124 @@ const s096 = { root: new THREE.Group(), state: 'sit', yaw: 0, yawFrom: 0, yawTo:
   s096.root.add(m); scene.add(s096.root);
   s096.mixer = new THREE.AnimationMixer(m);
   for (const c of g096.animations) s096.acts[c.name] = s096.mixer.clipAction(c);
-  // the hood the team carries
-  s096.bag = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), new THREE.MeshStandardMaterial({ color: 0x14110d, roughness: 1 }));
-  s096.bag.scale.set(1, 1.35, 1.1); s096.bag.visible = false; s096.bag.castShadow = true; scene.add(s096.bag);
+  m.traverse((o) => { if (o.isMesh) o.material = /EYES/i.test(o.material.name) ? eyeMaterial(o.material) : skinMaterial(o.material); });
+  s096.bag = buildHood(); s096.bag.visible = false; scene.add(s096.bag);
 })();
+
+// The model ships a washed-out game texture with lighting painted in and no metalness value (glTF reads that as fully metallic).
+// Rebuild it as skin: toned albedo, a normal map lifted from the painted wrinkles, wet roughness where there's blood,
+// then in the shader: veins and mottling anchored to the body, forest dirt on the feet and hands, red light bleeding through thin skin.
+function skinMaterial(old) {
+  const img = old.map.image, W = img.width, Hh = img.height;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = Hh; const g = cv.getContext('2d'); g.drawImage(img, 0, 0);
+  const src = g.getImageData(0, 0, W, Hh), d = src.data;
+  const alb = g.createImageData(W, Hh), rgh = g.createImageData(W, Hh), nrm = g.createImageData(W, Hh);
+  const hgt = new Float32Array(W * Hh);
+  let ss = 9; const r1 = () => (ss = (ss * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < W * Hh; i++) {
+    const r = d[i * 4] / 255, gg = d[i * 4 + 1] / 255, b = d[i * 4 + 2] / 255;
+    const l = 0.299 * r + 0.587 * gg + 0.114 * b, blood = clamp((r - (gg + b) / 2) * 2.2, 0, 1);
+    // pull the blown-out white down to a sickly, slightly grey-green pallor; keep painted shading and blood
+    const k = Math.pow(l, 1.45) / Math.max(l, 1e-3);
+    let R = r * k * 0.8, G = gg * k * 0.76, B = b * k * 0.73;
+    R = lerp(R, R * 0.62, blood * 0.4); G = lerp(G, G * 0.5, blood * 0.4); B = lerp(B, B * 0.5, blood * 0.4);
+    alb.data[i * 4] = R * 255; alb.data[i * 4 + 1] = G * 255; alb.data[i * 4 + 2] = B * 255; alb.data[i * 4 + 3] = 255;
+    const rough = clamp(0.58 - blood * 0.32 + (r1() - 0.5) * 0.08, 0.18, 0.8) * 255;
+    rgh.data[i * 4] = rgh.data[i * 4 + 1] = rgh.data[i * 4 + 2] = rough; rgh.data[i * 4 + 3] = 255;
+    hgt[i] = l + (r1() - 0.5) * 0.035;
+  }
+  // blur the height a touch, then Sobel it into a tangent-space normal map
+  const hb = new Float32Array(W * Hh);
+  for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) { let a = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) a += hgt[((y + dy + Hh) % Hh) * W + ((x + dx + W) % W)]; hb[y * W + x] = a / 9; }
+  const at = (x, y) => hb[((y + Hh) % Hh) * W + ((x + W) % W)];
+  for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
+    const sx = (at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1)) - (at(x - 1, y - 1) + 2 * at(x - 1, y) + at(x - 1, y + 1));
+    const sy = (at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1)) - (at(x - 1, y - 1) + 2 * at(x, y - 1) + at(x + 1, y - 1));
+    const n = new V3(-sx * 3.6, sy * 3.6, 1).normalize(), i = (y * W + x) * 4;
+    nrm.data[i] = (n.x * 0.5 + 0.5) * 255; nrm.data[i + 1] = (n.y * 0.5 + 0.5) * 255; nrm.data[i + 2] = (n.z * 0.5 + 0.5) * 255; nrm.data[i + 3] = 255;
+  }
+  const toTex = (data, srgb) => { const c = document.createElement('canvas'); c.width = W; c.height = Hh; c.getContext('2d').putImageData(data, 0, 0); const t = new THREE.CanvasTexture(c); t.flipY = false; t.anisotropy = 8; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+  const mat = new THREE.MeshPhysicalMaterial({
+    map: toTex(alb, true), normalMap: toTex(nrm, false), normalScale: new THREE.Vector2(1.25, 1.25), roughnessMap: toTex(rgh, false),
+    roughness: 1, metalness: 0, sheen: 0.35, sheenRoughness: 0.45, sheenColor: new THREE.Color(0.9, 0.62, 0.58),
+    clearcoat: 0.12, clearcoatRoughness: 0.42, envMapIntensity: 0.85, side: THREE.DoubleSide,
+  });
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBP = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vBP;
+      float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
+      float sDirt;`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      { vec3 p = vBP;
+        float blot = n3(p * 2.6), fine = n3(p * 13.0) * 0.6 + n3(p * 31.0) * 0.4;
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.83, 0.82, 0.9), smoothstep(0.5, 0.85, blot) * 0.8);     // bruise-grey blotches
+        diffuseColor.rgb *= 0.9 + 0.2 * fine;
+        float vn = n3(p * 4.2 + 3.1) * 0.65 + n3(p * 9.0) * 0.35;                                          // vein network under the skin
+        float vein = (1.0 - smoothstep(0.0, 0.035, abs(vn - 0.5))) * smoothstep(0.35, 0.65, n3(p * 1.7));
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.5, 0.56, 0.82), vein * 0.75);
+        float smear = smoothstep(0.55, 0.85, n3(p * 3.3 + 7.0)) * (0.6 + 0.4 * fine);                    // dried mud and soot smears
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.5, 0.44), smear * 0.55);
+        // it has been sitting in a forest after a crash: earth on the feet and shins, the hands and knuckles
+        sDirt = smoothstep(-2.7, -3.9, p.y) + smoothstep(2.3, 3.4, abs(p.x)) * 0.9;
+        sDirt = clamp(sDirt * (0.45 + 0.75 * n3(p * 7.0)), 0.0, 1.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.105, 0.08), sDirt * 0.8); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n      roughnessFactor = mix(roughnessFactor, 0.92, sDirt);')
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      // subsurface: shadows pick up a red bounce, thin edges glow when the sun is behind them
+      reflectedLight.indirectDiffuse += reflectedLight.indirectDiffuse * vec3(0.22, 0.03, 0.02);
+      #if NUM_DIR_LIGHTS > 0
+      { float edge = 1.0 - abs(dot(normal, geometryViewDir));
+        float back = pow(clamp(dot(geometryViewDir, -directionalLights[0].direction), 0.0, 1.0), 3.0);
+        reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.0, 0.28, 0.18) * directionalLights[0].color * back * (0.25 + edge * 0.9) * 0.35 * (1.0 - sDirt); }
+      #endif`);
+  };
+  return mat;
+}
+function eyeMaterial(old) {
+  const t = old.map; t.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshPhysicalMaterial({ name: 'eyes', map: t, color: 0xd8d2cc, roughness: 0.25, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1, side: THREE.DoubleSide });
+}
+// put the hood over the whole head: centre it between the head bone and the eyes, size it to the skull, ride on the bone
+function fitHood() {
+  const bag = s096.bag, head = s096.head; if (!head) return;
+  s096.root.updateMatrixWorld(true);
+  let eyes = null; s096.root.traverse((o) => { if (o.isSkinnedMesh && o.material.name === 'eyes') eyes = o; });
+  const hp = head.getWorldPosition(new V3());
+  const ec = eyes ? new THREE.Box3().setFromObject(eyes, true).getCenter(new V3()) : hp.clone().add(new V3(0, 0.15, 0));
+  const centre = hp.clone().lerp(ec, 0.55), rad = Math.max(0.16, hp.distanceTo(ec) * 1.25);
+  const ws = head.getWorldScale(new V3()), wq = head.getWorldQuaternion(new THREE.Quaternion());
+  head.add(bag); bag.position.copy(head.worldToLocal(centre));
+  bag.quaternion.copy(wq.invert()).multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), s096.root.rotation.y));
+  const k = rad * 0.9 / 0.2; bag.scale.set(k * 1.05 / ws.x, k * 1.2 / ws.y, k * 1.12 / ws.z);
+  bag.userData.fitted = true;
+}
+// the containment hood: heavy black canvas, lumpy where it's cinched, with a drawstring
+function buildHood() {
+  const cloth = canvasTex(256, 256, (g, w) => {
+    g.fillStyle = '#26221d'; g.fillRect(0, 0, w, w);
+    for (let y = 0; y < w; y += 2) { g.fillStyle = `rgba(0,0,0,${0.15 + Math.random() * 0.15})`; g.fillRect(0, y, w, 1); }
+    for (let x = 0; x < w; x += 2) { g.fillStyle = `rgba(80,70,58,${0.05 + Math.random() * 0.08})`; g.fillRect(x, 0, 1, w); }
+    for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(90,70,50,${Math.random() * 0.12})`; g.beginPath(); g.arc(Math.random() * w, Math.random() * w, 4 + Math.random() * 18, 0, 7); g.fill(); }
+  });
+  cloth.wrapS = cloth.wrapT = THREE.RepeatWrapping; cloth.repeat.set(3, 2);
+  const geo = new THREE.SphereGeometry(0.2, 28, 20), p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const v = new V3().fromBufferAttribute(p, i), d = v.clone().normalize();
+    let k = 1 + (vnoise(d.x * 4 + 3, d.y * 4 + d.z * 3) - 0.5) * 0.16;
+    if (d.y < -0.55) k *= lerp(1, 0.78, smooth(-0.55, -0.85, d.y)) * (1 + Math.sin(Math.atan2(d.z, d.x) * 9) * 0.04);   // gathered at the neck
+    p.setXYZ(i, v.x * k, v.y * k, v.z * k);
+  }
+  geo.computeVertexNormals();
+  const g = new THREE.Group();
+  const bag = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: cloth, roughness: 0.97, envMapIntensity: 0.5 })); bag.castShadow = true; g.add(bag);
+  const cord = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.008, 6, 28), new THREE.MeshStandardMaterial({ color: 0x8a7a5a, roughness: 0.9 }));
+  cord.rotation.x = Math.PI / 2; cord.position.y = -0.16; g.add(cord);
+  return g;
+}
 function play096(name, fade = 0.5) {
   const a = s096.acts[name]; if (!a || s096.cur === a) return;
   a.reset().setEffectiveWeight(1).fadeIn(fade).play(); if (s096.cur) s096.cur.fadeOut(fade); s096.cur = a;
@@ -1099,7 +1213,7 @@ function step096(dt) {
     if (d < 30) play096('Attack', 0.3); else play096('Run', 0.3);
   }
   // hood follows the head
-  if (s096.bag.visible) { updHeadPos(); s096.bag.position.copy(headPos).add(new V3(0, 0.04, 0)); s096.bag.rotation.y = r.rotation.y; }
+  if (s096.bag.visible && !s096.bag.userData.fitted) fitHood();
 }
 function trigger096(src) {
   if (s096.state !== 'sit') return;
@@ -1188,6 +1302,7 @@ function stepMission(dt, info) {
 
 // ───────────────────────────── cameras ─────────────────────────────
 const camPos = new V3(heli.pos.x, heli.pos.y + 8, heli.pos.z + 30);
+let debugCam = null;          // test hook: { p, t, fov } overrides the view
 // airframe vibration: the 4-per-rev rotor beat, more with speed and in the cockpit
 function shake(k) {
   const t = performance.now() / 1000, spd = heli.vel.length();
@@ -1214,6 +1329,7 @@ function updateCamera(dt) {
     shake(1);
   }
   camera.updateProjectionMatrix();
+  if (debugCam) { camera.position.copy(debugCam.p); camera.lookAt(debugCam.t); camera.fov = debugCam.fov || 35; camera.updateProjectionMatrix(); }
   // nose camera
   const pod = podLocal.clone().applyMatrix4(heliRoot.matrixWorld);
   flir.cam.position.copy(pod);
@@ -1436,6 +1552,7 @@ window.__game = {
   get exposure() { return exposure; }, get expo() { return { main: expoMain, cam: expoCam }; },
   step(sec = 1, dt = 1 / 30) { const n = Math.round(sec / dt); for (let i = 0; i < n; i++) simulate(dt); render(dt); return this.snap(); },
   snap() { return { stage: mission.stage, obj: mission.objIdx, t: +mission.t.toFixed(1), pos: heli.pos.toArray().map((v) => +v.toFixed(1)), agl: +(heli.pos.y - H(heli.pos.x, heli.pos.z)).toFixed(1), col: +heli.col.toFixed(2), landed: heli.landed, crashed: heli.crashed, s096: s096.state, face: Math.round(faceBearing()), exposure: +exposure.toFixed(1), ended: mission.ended, bag: +mission.bag.toFixed(2), board: +mission.board.toFixed(2), fuel: Math.round(heli.fuel) }; },
+  set debugCam(v) { debugCam = v; }, play096,
   trigger: trigger096, setFace(b) { s096.yaw = s096.yawTo = yawForBearing(b); s096.root.rotation.y = s096.yaw; },
 };
 requestAnimationFrame(frame);
