@@ -772,6 +772,66 @@ function eyeMaterial(old) {
   const t = old.map; t.colorSpace = THREE.SRGBColorSpace;
   return new THREE.MeshPhysicalMaterial({ name: 'eyes', map: t, color: 0xd8d2cc, roughness: 0.25, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1, side: THREE.DoubleSide });
 }
+// world-space placement (model at the origin, facing +Z, rest pose) → a child of the bone, so it rides the skeleton
+function attachToBone(bone, obj, pos, eul) {
+  bone.updateMatrixWorld(true);
+  const want = new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromEuler(eul), new V3(1, 1, 1));
+  const local = bone.matrixWorld.clone().invert().multiply(want);
+  local.decompose(obj.position, obj.quaternion, obj.scale); bone.add(obj);
+  obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+}
+// woodland camo printed over the guard uniform's white cloth (keeping its folds and shading), vest and gloves left black
+function camoMaterial(old) {
+  const img = old.map.image, W = img.width, Hh = img.height;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = Hh; const g = cv.getContext('2d'); g.drawImage(img, 0, 0);
+  const id = g.getImageData(0, 0, W, Hh), d = id.data;
+  const pal = [[0.29, 0.32, 0.2], [0.42, 0.39, 0.27], [0.2, 0.22, 0.15], [0.12, 0.12, 0.1]];
+  for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4, r = d[i] / 255, gg = d[i + 1] / 255, b = d[i + 2] / 255;
+    const l = 0.299 * r + 0.587 * gg + 0.114 * b, sat = Math.max(r, gg, b) - Math.min(r, gg, b);
+    const cloth = smooth(0.45, 0.62, l) * (1 - smooth(0.08, 0.16, sat));
+    if (cloth <= 0) { d[i] *= 0.92; d[i + 1] *= 0.95; d[i + 2] *= 0.88; continue; }   // black kit, nudged toward olive-black
+    const u = x / W * 9, v = y / Hh * 9;
+    const n1 = vnoise(u, v) * 0.65 + vnoise(u * 2.3 + 7, v * 2.3) * 0.35, n2 = vnoise(u * 1.6 + 31, v * 1.6 - 5);
+    const c = n1 < 0.36 ? pal[3] : n1 < 0.5 ? pal[2] : n2 > 0.55 ? pal[1] : pal[0];
+    const sh = Math.pow(l / 0.86, 1.1);
+    d[i] = lerp(r, c[0] * sh, cloth) * 255; d[i + 1] = lerp(gg, c[1] * sh, cloth) * 255; d[i + 2] = lerp(b, c[2] * sh, cloth) * 255;
+  }
+  g.putImageData(id, 0, 0);
+  const t = new THREE.CanvasTexture(cv); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const m = old.clone(); m.map = t; m.roughnessMap = null; m.metalnessMap = null; m.roughness = 0.88; m.metalness = 0; m.envMapIntensity = 0.55;   // the source map made the kit look wet
+  return m;
+}
+// procedural kit: an M4-pattern carbine (props only — nobody fires), a radio pack, the Nu-7 chest patch
+function mtfKit() {
+  const blk = new THREE.MeshStandardMaterial({ color: 0x1b1c1d, roughness: 0.55, metalness: 0.55 });
+  const poly = new THREE.MeshStandardMaterial({ color: 0x232421, roughness: 0.8, metalness: 0.05 });
+  const tan = new THREE.MeshStandardMaterial({ color: 0x6b6148, roughness: 0.85 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x0a1a22, roughness: 0.05, metalness: 0.9 });
+  const B = (w, h, d, m, x, y, z) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); me.position.set(x, y, z); return me; };
+  const C = (r1, r2, l, m, x, y, z, seg = 10) => { const me = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, l, seg), m); me.rotation.z = Math.PI / 2; me.position.set(x, y, z); return me; };
+  const rifle = new THREE.Group();                                        // long axis = +X (muzzle), 0.84 m overall
+  rifle.add(B(0.2, 0.055, 0.03, blk, 0.0, 0, 0));                         // upper receiver
+  rifle.add(B(0.16, 0.05, 0.028, blk, -0.01, -0.045, 0));                 // lower receiver
+  rifle.add(B(0.2, 0.05, 0.045, tan, 0.2, 0.002, 0));                     // handguard (FDE)
+  rifle.add(C(0.009, 0.009, 0.2, blk, 0.39, 0.005, 0));                   // barrel
+  rifle.add(C(0.014, 0.012, 0.05, blk, 0.5, 0.005, 0));                   // muzzle device
+  rifle.add(B(0.03, 0.05, 0.004, blk, 0.27, 0.04, 0));                    // front sight post
+  rifle.add(B(0.06, 0.03, 0.03, blk, -0.13, -0.005, 0));                  // buffer tube
+  rifle.add(B(0.14, 0.06, 0.035, poly, -0.22, -0.02, 0));                 // stock
+  const mag = B(0.03, 0.13, 0.022, poly, 0.03, -0.11, 0); mag.rotation.z = 0.18; rifle.add(mag);
+  const grip = B(0.025, 0.08, 0.025, poly, -0.07, -0.085, 0); grip.rotation.z = -0.35; rifle.add(grip);
+  rifle.add(C(0.017, 0.017, 0.11, blk, 0.0, 0.06, 0, 12));                // optic tube
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.015, 12), glass); lens.position.set(0.056, 0.06, 0); lens.rotation.y = Math.PI / 2; rifle.add(lens);
+  rifle.add(B(0.68, 0.012, 0.006, tan, 0.02, 0.0, -0.035));               // sling run
+  const pack = new THREE.Group();
+  pack.add(B(0.28, 0.36, 0.12, poly, 0, 0, 0));
+  pack.add(B(0.2, 0.12, 0.06, tan, 0, -0.08, -0.08));
+  const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.005, 0.7, 5), blk); ant.position.set(-0.11, 0.5, 0); ant.rotation.z = 0.12; pack.add(ant);
+  const patchTex = canvasTex(128, 64, (g, w, h) => { g.fillStyle = '#3d4129'; g.fillRect(0, 0, w, h); g.strokeStyle = '#151612'; g.lineWidth = 4; g.strokeRect(2, 2, w - 4, h - 4); g.fillStyle = '#d9d3bd'; g.font = 'bold 22px Helvetica, Arial'; g.textAlign = 'center'; g.fillText('MTF Nu-7', w / 2, 28); g.font = '13px Helvetica, Arial'; g.fillText('HAMMER DOWN', w / 2, 50); });
+  const patch = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.055), new THREE.MeshStandardMaterial({ map: patchTex, roughness: 0.9 }));
+  return { rifle, pack, patch };
+}
 // put the hood over the whole head: centre it between the head bone and the eyes, size it to the skull, ride on the bone
 function fitHood() {
   const bag = s096.bag, head = s096.head; if (!head) return;
@@ -830,11 +890,27 @@ const team = [];
     if (o.isBone && /LeftArm(_|$)/.test(o.name.replace('mixamorig', ''))) rotateBoneWorld(o, new V3(0, 0, 1), -1.25);
     if (o.isBone && /RightArm(_|$)/.test(o.name.replace('mixamorig', ''))) rotateBoneWorld(o, new V3(0, 0, 1), 1.25);
   });
+  // from site-security whites to a combat MTF: woodland camo uniform, olive helmet, smoked visor
+  tpl.traverse((o) => {
+    if (!o.isMesh) return;
+    const n = o.material.name;
+    if (n === 'guard') o.material = camoMaterial(o.material);
+    else if (n === 'helmet') { o.material = o.material.clone(); o.material.color.setRGB(0.36, 0.4, 0.27); o.material.roughnessMap = null; o.material.roughness = 0.82; o.material.envMapIntensity = 0.5; }
+    else if (n === 'visor') { o.material = o.material.clone(); o.material.map = null; o.material.color.setRGB(0.035, 0.035, 0.035); o.material.roughness = 0.62; o.material.metalness = 0; }   // visor taped over: they go in blind
+  });
   const blindTpl = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.075, 0.3), new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 1 }));
+  const kit = mtfKit();
   for (let i = 0; i < 6; i++) {
     const c = SkeletonUtils.clone(tpl);
     const g = fitModel(c, 1.82);
-    let head = null; c.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; if (o.isBone && /Head(_|$)/.test(o.name.replace('mixamorig', ''))) head = o; });
+    let head = null, chest = null; c.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; if (o.isBone && /Head(_|$)/.test(o.name.replace('mixamorig', ''))) head = o; if (o.isBone && /Spine2(_|$)/.test(o.name.replace('mixamorig:', ''))) chest = o; });
+    if (chest) {
+      g.updateMatrixWorld(true);
+      // slung carbine across the chest, muzzle down to the left; radio pack + antenna on the back; unit patch on the chest
+      attachToBone(chest, kit.rifle.clone(), new V3(0.02, 1.12, 0.2), new THREE.Euler(0.15, 0.1, -0.95));
+      attachToBone(chest, kit.pack.clone(), new V3(0, 1.3, -0.2), new THREE.Euler(0, 0, 0));
+      attachToBone(chest, kit.patch.clone(), new V3(0.11, 1.42, 0.165), new THREE.Euler(-0.1, 0, 0));
+    }
     const blind = blindTpl.clone(); scene.add(blind);
     g.visible = false; scene.add(g);
     team.push({ g, head, blind, pos: new V3(), state: 'aboard', phase: Math.random() * 6, slot: i });
@@ -925,14 +1001,19 @@ const audio = { ctx: null, buf: {}, nodes: {}, muted: false };
 async function startAudio(muted) {
   audio.muted = muted; if (muted) return;
   const ctx = audio.ctx = QS.has('silentaudio') ? new OfflineAudioContext(2, 44100 * 120, 44100) : new AudioContext();   // silentaudio: test the graph without any output
-  const files = { rotor: 'rotor.m4a', cabin: 'cabin.m4a', wind: 'wind.mp3', switch: 'switch-1.m4a', lever: 'lever.m4a', thunder: 'thunder-far.m4a', gear: 'gear-motor.m4a' };
+  const files = { rotor: 'rotor.m4a', cabin: 'cabin.m4a', wind: 'wind.mp3', switch: 'switch-1.m4a', lever: 'lever.m4a', thunder: 'thunder-far.m4a', gear: 'gear-motor.m4a',
+    // SCP-096's own sounds and music from SCP – Containment Breach (CC BY-SA 3.0)
+    s96trig: 'scpcb/Triggered.m4a', s96scream: 'scpcb/Scream.m4a', s96sob: 'scpcb/096.m4a', s96angered: 'scpcb/096Angered.m4a', s96chase: 'scpcb/096Chase.m4a' };
   await Promise.all(Object.entries(files).map(async ([k, f]) => { try { audio.buf[k] = await ctx.decodeAudioData(await (await fetch('./assets/sounds/' + f)).arrayBuffer()); } catch (e) { console.warn('sound', f, e); } }));
   // master → brick-wall limiter, so the scream can be very loud without clipping
   const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
   const master = audio.nodes.master = ctx.createGain(); master.gain.value = 0.8; master.connect(lim).connect(ctx.destination);
   // the scream gets its own loud bus straight into the limiter
   const sbus = audio.nodes.scream = ctx.createGain(); sbus.gain.value = 2.2; sbus.connect(lim);
-  audio.screamBufs = Promise.all([renderScream('panic', 13.5, 11), renderScream('run', 6, 23)]);
+  audio.screamBufs = Promise.all([renderScream('panic', 13.5, 11), renderScream('run', 6, 23)]);     // fallback if the real files fail
+  const mus = audio.nodes.music = ctx.createGain(); mus.gain.value = 0.6; mus.connect(lim);
+  // its quiet sobbing, heard when you're near it (muffled from inside the cabin)
+  if (audio.buf.s96sob) { const s = ctx.createBufferSource(); s.buffer = audio.buf.s96sob; s.loop = true; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 8000; const g = ctx.createGain(); g.gain.value = 0; s.connect(f).connect(g).connect(master); s.start(); audio.nodes.sob = { s, f, g }; }
   const loop = (k, gain) => { if (!audio.buf[k]) return null; const s = ctx.createBufferSource(); s.buffer = audio.buf[k]; s.loop = true; const g = ctx.createGain(); g.gain.value = gain; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 9000; s.connect(f).connect(g).connect(master); s.start(); return { s, g, f }; };
   audio.nodes.rotor = loop('rotor', 0.0); audio.nodes.cabin = loop('cabin', 0.0); audio.nodes.wind = loop('wind', 0.0);
   // low dread drone used when 096 is distressed
@@ -968,11 +1049,17 @@ function updateAudio(dt, airspeed) {
   const duck = s096.state === 'panic' || s096.state === 'run' ? 0.4 : 1;
   if (n.rotor && duck < 1) n.rotor.g.gain.setTargetAtTime((inside ? 0.45 : 0.85) * (0.55 + heli.col * 0.6) * duck, t, 0.15);
   if (n.cabin && duck < 1) n.cabin.g.gain.setTargetAtTime((inside ? 0.35 : 0.05) * duck, t, 0.15);
-  // the running shriek: louder and higher as it closes in
+  const dist096 = s096.root.position.distanceTo(heli.pos);
+  // the scream: louder and a little higher as it closes in
   if (audio.shriek) {
-    const dist = s096.root.position.distanceTo(heli.pos), k = 1 - smooth(40, 1400, dist);
-    audio.shriek.g.gain.setTargetAtTime(mission.flags.caught ? 0 : 0.35 + 0.85 * k, t, 0.1);
-    audio.shriek.s.playbackRate.setTargetAtTime(0.92 + 0.22 * k, t, 0.2);
+    const k = 1 - smooth(40, 1400, dist096);
+    audio.shriek.g.gain.setTargetAtTime(mission.flags.caught ? 0 : 0.6 + 0.8 * k, t, 0.1);
+    audio.shriek.s.playbackRate.setTargetAtTime(audio.shriek.real ? 0.97 + 0.1 * k : 0.92 + 0.22 * k, t, 0.2);
+  }
+  if (n.sob) {
+    const near = 1 - smooth(15, 320, dist096);
+    const v = s096.state === 'sit' || s096.state === 'bagged' ? near * (inside ? 0.55 : 0.9) : s096.state === 'loaded' ? 0.3 : 0;
+    n.sob.g.gain.setTargetAtTime(v, t, 0.4); n.sob.f.frequency.setTargetAtTime(inside || s096.state === 'loaded' ? 1800 : 8000, t, 0.3);
   }
 }
 
@@ -1045,17 +1132,32 @@ async function renderScream(mode, dur, seed) {
   if (mode === 'run') { const fade = Math.floor(0.05 * sr); for (let i = 0; i < fade; i++) { d[i] *= i / fade; d[d.length - 1 - i] *= i / fade; } }
   return buf;
 }
+const musicLoop = (buf, loop, vol = 1, when = 0) => { const ctx = audio.ctx, s = ctx.createBufferSource(); s.buffer = buf; s.loop = loop; const g = ctx.createGain(); g.gain.value = vol; s.connect(g).connect(audio.nodes.music); s.start(when); return { s, g }; };
 async function playScream() {
-  if (!audio.ctx || !audio.screamBufs) return;
-  const [panic] = await audio.screamBufs; const ctx = audio.ctx;
-  const s = ctx.createBufferSource(); s.buffer = panic; s.connect(audio.nodes.scream); s.start();
-  audio.screamSrc = s;
+  if (!audio.ctx) return; const ctx = audio.ctx;
+  if (audio.buf.s96trig) {
+    // the real thing: its triggered wail, the "angered" score underneath, and the sustained scream taking over as the wail fades
+    const s = ctx.createBufferSource(); s.buffer = audio.buf.s96trig; s.connect(audio.nodes.scream); s.start(); audio.screamSrc = s;
+    if (audio.buf.s96angered) audio.angered = musicLoop(audio.buf.s96angered, false, 1);
+    startShriek(ctx.currentTime + 8.6);
+    return;
+  }
+  if (!audio.screamBufs) return;
+  const [panic] = await audio.screamBufs;
+  const s = ctx.createBufferSource(); s.buffer = panic; s.connect(audio.nodes.scream); s.start(); audio.screamSrc = s;
 }
-async function startShriek() {
-  if (!audio.ctx || !audio.screamBufs || audio.shriek) return;
-  const [, run] = await audio.screamBufs; const ctx = audio.ctx;
-  const s = ctx.createBufferSource(); s.buffer = run; s.loop = true; const g = ctx.createGain(); g.gain.value = 0.4;
-  s.connect(g).connect(audio.nodes.scream); s.start(); audio.shriek = { s, g };
+async function startShriek(when = 0) {
+  if (!audio.ctx || audio.shriek) return;
+  const ctx = audio.ctx; let buf = audio.buf.s96scream, real = !!buf;
+  if (!buf) { if (!audio.screamBufs) return; buf = (await audio.screamBufs)[1]; }
+  const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; const g = ctx.createGain(); g.gain.value = 0.7;
+  s.connect(g).connect(audio.nodes.scream); s.start(when); audio.shriek = { s, g, real };
+}
+function startChase() {
+  startShriek();
+  if (!audio.ctx || audio.chase || !audio.buf.s96chase) return;
+  if (audio.angered) { audio.angered.g.gain.setTargetAtTime(0, audio.ctx.currentTime, 0.6); }
+  audio.chase = musicLoop(audio.buf.s96chase, true, 1);
 }
 
 // ───────────────────────────── radio + objectives ─────────────────────────────
@@ -1325,10 +1427,12 @@ function step096(dt) {
     r.rotation.y = s096.yaw;
   } else if (s096.state === 'panic') {
     s096.panicT += dt;
-    if (s096.panicT > 13) { s096.state = 'run'; play096('Run', 0.4); startShriek(); radio('It\'s moving. It\'s coming for the aircraft!', 'HAMMER ACTUAL', 'red'); }
+    if (s096.panicT > 13) { s096.state = 'run'; s096.runT = 0; play096('Run', 0.4); startChase(); radio('It\'s moving. It\'s coming for the aircraft!', 'HAMMER ACTUAL', 'red'); }
   } else if (s096.state === 'run') {
     const to = new V3(heli.pos.x - r.position.x, 0, heli.pos.z - r.position.z); const d = to.length();
-    if (d > 6) { to.divideScalar(d); r.position.addScaledVector(to, Math.min(d - 5, 36 * dt)); r.rotation.y = Math.atan2(to.x, to.z); }
+    s096.runT = (s096.runT || 0) + dt;
+    const v = lerp(45, 95, smooth(0, 3.5, s096.runT));          // bolts off at ~160 km/h and tops out around 340 km/h
+    if (d > 6) { to.divideScalar(d); r.position.addScaledVector(to, Math.min(d - 5, v * dt)); r.rotation.y = Math.atan2(to.x, to.z); }
     r.position.y = H(r.position.x, r.position.z);
     const agl = heli.pos.y - H(heli.pos.x, heli.pos.z);
     if (d < 14 && agl < 45 && !mission.ended) { mission.flags.caught = true; radio('It\'s on the airframe. It\'s inside the cabin!', 'HAMMER 2', 'red'); heli.crashed = true; heli.col = 0; setTimeout(() => endMission(false, 'SCP-096 reached the aircraft'), 2200); }
@@ -1350,7 +1454,7 @@ function stepTeam(dt) {
   const tp = s096.root.position;
   for (const m of team) {
     if (m.state === 'aboard') { m.g.visible = false; m.blind.visible = false; continue; }
-    m.g.visible = true; m.blind.visible = true; m.phase += dt * 6;
+    m.g.visible = true; m.blind.visible = false; m.phase += dt * 6;
     let goal = null, speed = 2.0;
     if (m.state === 'walk' || m.state === 'hood') {
       const a = Math.atan2(m.home.x - tp.x, m.home.z - tp.z) + (m.slot - 2.5) * 0.32;

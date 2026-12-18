@@ -34,3 +34,10 @@ Radio squelch, warning tones and the distress drone are synthesised in code.
 
 ## Code
 three.js r169 (MIT) — `vendor/three.LICENSE`.
+
+## SCP-096 sounds and music — SCP – Containment Breach (CC BY-SA 3.0)
+`assets/sounds/scpcb/`: Triggered, Scream, 096 (sobbing), 096Angered, 096Chase — from SCP – Containment Breach
+by Joonas Rikkonen ("Regalis") and contributors (sound: Regalis, Omniary, Class401, FireFox, gmodfan11, Kevin MacLeod,
+phlip45, revo794, ENDSHN, Slagar, Tim Morrison, Vane Brain, Walach). https://github.com/Regalis11/scpcb
+Licensed CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/). Converted from Ogg Vorbis to AAC; otherwise unchanged.
+These five files stay under CC BY-SA 3.0.
