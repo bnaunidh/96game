@@ -987,7 +987,7 @@ function advance(to) { if (to <= mission.objIdx) return; mission.objIdx = to; re
 // ───────────────────────────── HUD ─────────────────────────────
 const hud = $('#hud'), hx = hud.getContext('2d');
 let HDPR = 1;
-function sizeHud() { HDPR = Math.min(devicePixelRatio, 2); hud.width = innerWidth * HDPR; hud.height = innerHeight * HDPR; }
+function sizeHud() { HDPR = Math.min(devicePixelRatio, 2); hud.width = innerWidth * HDPR; hud.height = innerHeight * HDPR; hud.style.width = innerWidth + 'px'; hud.style.height = innerHeight + 'px'; }   // a canvas ignores inset:0, so pin its CSS size or it shows at 2x on Retina
 sizeHud();
 // baked hillshade for the map
 const MAP = { cx: (TGT.x + FOB.x) / 2, cz: 3000, half: 7600, px: 360 };
@@ -1096,6 +1096,27 @@ function drawHud(fwdSpeed, vs, agl) {
     g.strokeStyle = exposure > 0 ? '#ff6b5e' : 'rgba(255,255,255,.5)'; g.strokeRect(X + 8 * d, Y + Hp - 34 * d, ew, 8 * d);
     g.fillStyle = '#ff4a3d'; g.fillRect(X + 8 * d, Y + Hp - 34 * d, ew * clamp(exposure / 100, 0, 1), 8 * d);
     g.fillStyle = '#fff'; g.fillText('FACE EXPOSURE', X + 8 * d, Y + Hp - 40 * d);
+    // track box on the subject + what the camera can actually see of it
+    if (s096.root.visible && (s096.state === 'sit' || s096.state === 'bagged')) {
+      const c = s096.root.position.clone().add(new V3(0, 1.2, 0));
+      const q = c.clone().project(flir.cam);
+      if (q.z < 1 && Math.abs(q.x) < 1 && Math.abs(q.y) < 1 && !occluded(flir.cam.position, c)) {
+        const dist = flir.cam.position.distanceTo(c);
+        const bodyPx = 2.4 / dist * p.h / (2 * Math.tan(flir.cam.fov * Math.PI / 360));
+        const sx = X + (q.x * 0.5 + 0.5) * Wp, sy = Y + (0.5 - q.y * 0.5) * Hp, bs = clamp(bodyPx * 0.7, 8, 60) * d;
+        let msg, col;
+        if (s096.state === 'bagged') { msg = 'HOODED'; col = '#8dffa0'; }
+        else if (expoCam.e > 0) { msg = 'FACE VISIBLE · LOOK AWAY (G)'; col = '#ff4a3d'; }
+        else if (expoCam.px > 0) { msg = 'FACE TOWARD CAMERA · TOO SMALL'; col = '#ffb347'; }
+        else if (bodyPx < 2) { msg = 'TOO FAR TO RESOLVE'; col = 'rgba(255,255,255,.8)'; }
+        else { msg = 'IN FRAME · FACING AWAY'; col = '#8dffa0'; }
+        g.strokeStyle = col; g.lineWidth = 1.5 * d;
+        const k = bs * 0.4;
+        for (const [ax, ay] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { g.beginPath(); g.moveTo(sx + ax * bs, sy + ay * bs - ay * k); g.lineTo(sx + ax * bs, sy + ay * bs); g.lineTo(sx + ax * bs - ax * k, sy + ay * bs); g.stroke(); }
+        g.fillStyle = col; g.font = `600 ${11 * d}px ${MONO}`; g.textAlign = 'center';
+        g.fillText(msg, X + Wp / 2, Y + 52 * d); g.textAlign = 'left';
+      }
+    }
   }
   // map
   const ms = (mapBig ? Math.min(innerWidth, innerHeight) * 0.7 : 210) * d;
@@ -1108,6 +1129,7 @@ function drawHud(fwdSpeed, vs, agl) {
   if (heli.fuel < 180) warn.push([`LOW FUEL ${Math.ceil(heli.fuel / 60)} MIN`, '#ffcf4a']);
   const dist = Math.hypot(heli.pos.x - TGT.x, heli.pos.z - TGT.z);
   if (dist > 11500) warn.push(['LEAVING THE AREA, TURN BACK', '#ffcf4a']);
+  if (s096.state === 'sit' && !avert && expoMain.px > 0.6) warn.push([expoMain.e > 0 ? 'ITS FACE IS IN YOUR VIEW · EYES DOWN (G)' : 'ITS FACE IS TURNED TOWARD YOU', expoMain.e > 0 ? '#ff4a3d' : '#ffb347']);
   if (s096.state === 'run') warn.push([`SCP-096 INBOUND ${Math.round(s096.root.position.distanceTo(heli.pos))} m`, '#ff4a3d']);
   if (mission.stage === 'team' && mission.bag > 0 && s096.state === 'sit') warn.push([`HOOD ${Math.round(mission.bag * 100)}%`, C]);
   if (mission.stage === 'pickup' && mission.board > 0) warn.push([`LOADING ${Math.round(mission.board * 100)}%`, C]);
