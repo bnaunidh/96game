@@ -5,6 +5,7 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Score, moodFor } from './music.js';   // "Eyes Down", the mission score
+import { createBreach } from './breach.js';     // the other four: 173, 939, 106, 682
 
 const V3 = THREE.Vector3;
 const $ = (s) => document.querySelector(s);
@@ -13,6 +14,7 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
 const G = 9.81, FT = 3.28084, KT = 1.94384;
 const QS = new URLSearchParams(location.search);
+let BR = null;                 // the breach (173, 939, 106, 682), created once the world exists
 // shared by the procedural posing (operators, the transport survivor)
 const _dq = new THREE.Quaternion(), _dq2 = new THREE.Quaternion(), _pq = new THREE.Quaternion();
 const AX = new V3(1, 0, 0), AY = new V3(0, 1, 0), AZ = new V3(0, 0, 1);
@@ -39,14 +41,28 @@ function rawH(x, z) {
 }
 const TGT = new V3(roadX(0) - 42, 0, 0);                 // SCP-096
 const FOB = new V3(roadX(6400) + 95, 0, 6400);           // forward base pad
+// the rest of the Site-64 breach: where each loose entity is (north is −z)
+const S173 = new V3(roadX(-2450) - 170, 0, -2450);       // Site-64 itself, the yard
+const S939 = new V3(roadX(2700) + 430, 0, 2700);         // pump station in the forest, east
+const S106 = new V3(roadX(8800) - 140, 0, 8800);         // Annex C, south of the base
+const S682 = new V3(valleyX(4300) - 1500, 0, 4300);      // 682's lair, up in the western hills
+const BASIN = new V3(roadX(3000) - 650, 0, 3000);        // the acid tank, west of the road
 const HT = rawH(TGT.x, TGT.z), HF = rawH(FOB.x, FOB.z);
+// flattened pads: [centre, height, full-flat radius, blend-out radius]
+const FLATS = [[S173, 140, 330], [S939, 55, 140], [S106, 90, 230], [BASIN, 70, 200]].map(([c, r0, r1]) => ({ c, h: rawH(c.x, c.z), r0, r1 }));
 function H(x, z) {
   let h = rawH(x, z);
   const dt = Math.hypot(x - TGT.x, z - TGT.z); h = HT + (h - HT) * smooth(150, 480, dt);
   const df = Math.hypot(x - FOB.x, z - FOB.z); h = HF + (h - HF) * smooth(110, 320, df);
+  for (const f of FLATS) { const d = Math.hypot(x - f.c.x, z - f.c.z); if (d < f.r1) h = f.h + (h - f.h) * smooth(f.r0, f.r1, d); }
   return h;
 }
 TGT.y = H(TGT.x, TGT.z); FOB.y = H(FOB.x, FOB.z);
+for (const c of [S173, S939, S106, S682, BASIN]) c.y = H(c.x, c.z);
+// open ground around each site: [centre, clear radius]
+const CLEARINGS = [[S173, 270], [S939, 62], [S106, 170], [BASIN, 150]];
+const clearOf = (x, z) => { let k = 1; for (const [c, r] of CLEARINGS) k *= smooth(r, r + 45, Math.hypot(x - c.x, z - c.z)); return k; };
+const inClearing = (x, z) => CLEARINGS.some(([c, r]) => Math.hypot(x - c.x, z - c.z) < r);
 function slopeAt(x, z) { const e = 3; const dx = H(x + e, z) - H(x - e, z), dz = H(x, z + e) - H(x, z - e); return Math.hypot(dx, dz) / (2 * e); }
 const bearingOf = (dx, dz) => (Math.atan2(dx, -dz) * 180 / Math.PI + 360) % 360;
 const compass = (b) => ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(b / 45) % 8];
@@ -76,7 +92,7 @@ scene.add(sun, sun.target);
 const SUN_DIR = new V3(-0.45, 0.62, 0.35).normalize();      // replaced by the sun found in the sky photo
 
 // ───────────────────────────── loading ─────────────────────────────
-const loadEl = $('#load'); let loaded = 0; const TOTAL = 15;
+const loadEl = $('#load'); let loaded = 0; const TOTAL = 20;
 const tick = (what) => { loaded++; loadEl.textContent = `loading ${what} … ${loaded}/${TOTAL}`; };
 const gltfL = new GLTFLoader(), texL = new THREE.TextureLoader();
 const glb = (n) => gltfL.loadAsync(`./assets/models/${n}.glb`).then((g) => { tick(n); return g; });
@@ -84,8 +100,8 @@ const tex = (p, srgb = true) => texL.loadAsync(p).then((t) => { t.wrapS = t.wrap
 const hdr = new RGBELoader().setDataType(THREE.FloatType).loadAsync('./assets/hdri/kloofendal_28d_misty_puresky_2k.hdr').then((t) => { tick('sky'); return t; });
 const TX = './assets/textures/';
 
-const [gHeli, g096, gGuard, gHaz, tFloor, tRock, tDirt, tFloorN, tSky, tMeadow, tMeadowN, tCliff, tCliffN, tSnow] = await Promise.all([
-  glb('uh60'), glb('scp-096'), glb('guard'), glb('hazmat'),
+const [gHeli, g096, gGuard, gHaz, g173, g106, g939, g682, gCrate, tFloor, tRock, tDirt, tFloorN, tSky, tMeadow, tMeadowN, tCliff, tCliffN, tSnow] = await Promise.all([
+  glb('uh60'), glb('scp-096'), glb('guard'), glb('hazmat'), glb('scp-173'), glb('scp-106'), glb('scp-939'), glb('scp-682'), glb('crate-173'),
   tex(TX + 'forest_floor/forest_floor_diff_2k.jpg'), tex(TX + 'rock_face_03/rock_face_03_diff_2k.jpg'),
   tex(TX + 'burned_ground_01/burned_ground_01_diff_2k.jpg'), tex(TX + 'forest_floor/forest_floor_nor_gl_2k.jpg', false), hdr,
   tex(TX + 'aerial_grass_rock/aerial_grass_rock_diff_2k.jpg'), tex(TX + 'aerial_grass_rock/aerial_grass_rock_nor_gl_2k.jpg', false),
@@ -171,7 +187,8 @@ function forestAt(x, z, y, slope) {
   let f = vnoise(x / 340 + 11.3, z / 340 - 4.1) * 0.72 + vnoise(x / 75, z / 75) * 0.28;
   f -= smooth(TREE_LINE - 250, TREE_LINE + 150, y) * 0.5;
   let d = smooth(0.4, 0.5, f) * (1 - smooth(0.5, 0.68, slope));
-  d *= smooth(CLEAR_R, CLEAR_R + 90, Math.hypot(x - TGT.x, z - TGT.z)) * smooth(140, 200, Math.hypot(x - FOB.x, z - FOB.z)) * smooth(9, 18, Math.abs(x - roadX(z)));
+  d *= smooth(CLEAR_R, CLEAR_R + 90, Math.hypot(x - TGT.x, z - TGT.z)) * smooth(140, 200, Math.hypot(x - FOB.x, z - FOB.z)) * smooth(9, 18, Math.abs(x - roadX(z))) * clearOf(x, z);
+  d = Math.min(1, d * (1 + 0.8 * (1 - smooth(120, 420, Math.hypot(x - S939.x, z - S939.z)))));   // the pump station sits in deep forest
   return d;
 }
 
@@ -409,12 +426,13 @@ const gridKey = (x, z) => `${Math.floor(x / 40)},${Math.floor(z / 40)}`;
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const want = QS.has('lowtrees') ? 3000 : HI ? 50000 : LOW ? 10000 : 26000;
   const importance = (x, z) => Math.max(1 - smooth(450, 1100, Math.hypot(x - TGT.x, z - TGT.z)), 1 - smooth(300, 800, Math.hypot(x - FOB.x, z - FOB.z)),
+    ...[S173, S939, S106, BASIN].map((c) => (1 - smooth(250, 800, Math.hypot(x - c.x, z - c.z))) * 0.9),
     (1 - smooth(140, 480, Math.abs(x - roadX(z)))) * 0.5 * smooth(-2500, -1200, z) * (1 - smooth(7400, 8400, z)), 0.075);
   let tries = 0;
   while (trees.length < want && tries++ < want * 70) {
-    const z = -4300 + rnd() * 13000, x = valleyX(z) + (rnd() * 2 - 1) * 2900;
+    const z = -4300 + rnd() * 14000, x = valleyX(z) + (rnd() * 2 - 1) * 2900;
     const f = BK.sample(x, z, 2); if (f < 0.05 || rnd() > f * importance(x, z)) continue;
-    if (Math.abs(x - roadX(z)) < 12 || Math.hypot(x - TGT.x, z - TGT.z) < CLEAR_R || Math.hypot(x - FOB.x, z - FOB.z) < 150) continue;
+    if (Math.abs(x - roadX(z)) < 12 || Math.hypot(x - TGT.x, z - TGT.z) < CLEAR_R || Math.hypot(x - FOB.x, z - FOB.z) < 150 || inClearing(x, z)) continue;
     const y = H(x, z); if (y > TREE_LINE + 120) continue;
     const s = (9 + Math.pow(rnd(), 0.7) * 17) * (1 - smooth(TREE_LINE - 300, TREE_LINE + 120, y) * 0.45), yaw = rnd() * 6.283;
     const t = { x, y, z, s, yaw, top: y + s, crown: 0.2 * s, v: Math.floor(rnd() * 3) };
@@ -538,6 +556,10 @@ function buildGrass(C, R, count, keep) {
 const GRASS_D = HI ? 0.55 : LOW ? 0 : 0.26;                       // tufts per m²
 buildGrass(TGT, CLEAR_R + 40, Math.round(GRASS_D * Math.PI * (CLEAR_R + 40) ** 2), (x, z) => Math.abs(x - roadX(z)) > 4.6);
 buildGrass(FOB, 200, Math.round(GRASS_D * Math.PI * 200 ** 2), (x, z) => Math.abs(x - roadX(z)) > 4.6 && Math.hypot(x - FOB.x, z - FOB.z) > 16);
+buildGrass(S173, 300, Math.round(GRASS_D * 0.5 * Math.PI * 300 ** 2), (x, z) => Math.abs(x - roadX(z)) > 4.6 && !(Math.abs(x - S173.x) < 70 && z > S173.z - 75 && z < S173.z + 30));
+buildGrass(S939, 70, Math.round(GRASS_D * Math.PI * 70 ** 2), () => true);
+buildGrass(S106, 190, Math.round(GRASS_D * 0.7 * Math.PI * 190 ** 2), (x, z) => Math.hypot(x - S106.x, z - (S106.z - 18)) > 4);
+buildGrass(BASIN, 170, Math.round(GRASS_D * 0.6 * Math.PI * 170 ** 2), (x, z) => Math.hypot(x - BASIN.x, z - BASIN.z) > 23);
 function updateGrass(cam) {
   const p = cam.position;
   for (const g of grassFields) { const c = g.userData.c, dx = c.x - p.x, dz = c.z - p.z; g.visible = dx * dx + dz * dz < 185 * 185 && p.y - H(p.x, p.z) < 150; }
@@ -603,7 +625,7 @@ function milPart(name) {
   while (n < want && tries++ < want * 40) {
     const z = -3500 + rnd() * 12000, x = valleyX(z) + (rnd() * 2 - 1) * 2400;
     const dT = Math.hypot(x - TGT.x, z - TGT.z), dF = Math.hypot(x - FOB.x, z - FOB.z);
-    if (Math.abs(x - roadX(z)) < 9 || dF < 215) continue;
+    if (Math.abs(x - roadX(z)) < 9 || dF < 215 || inClearing(x, z)) continue;
     const near = Math.max(1 - smooth(300, 1400, dT), 1 - smooth(250, 900, dF), 0.25);
     if (rnd() > near) continue;
     const sl = slopeAt(x, z); if (sl < 0.12 && rnd() < 0.7) continue;
@@ -619,7 +641,10 @@ function milPart(name) {
   const ring = (C, r0, r1, count, fn) => { const out = []; let t = 0; while (out.length < count && t++ < count * 20) { const a = rnd() * 6.283, r = r0 + rnd() * (r1 - r0), x = C.x + Math.cos(a) * r, z = C.z + Math.sin(a) * r; if (Math.abs(x - roadX(z)) < 7 || slopeAt(x, z) > 0.45) continue; const o = fn(x, z); if (o) out.push(o); } return out; };
   const k = HI ? 1 : LOW ? 0.3 : 0.6;
   const fern = (x, z) => ({ x, z, y: H(x, z) - 0.05, s: 0.7 + rnd() * 0.8, yaw: rnd() * 6.28, tint: 0.7 + rnd() * 0.3 });
-  scatter('fern_02', [...ring(TGT, CLEAR_R - 30, CLEAR_R + 160, Math.round(520 * k), fern), ...ring(FOB, 130, 260, Math.round(220 * k), fern)], { cs: 150, cast: false, maxDist: 260 });
+  scatter('fern_02', [...ring(TGT, CLEAR_R - 30, CLEAR_R + 160, Math.round(520 * k), fern), ...ring(FOB, 130, 260, Math.round(220 * k), fern),
+    ...ring(S939, 45, 200, Math.round(420 * k), fern), ...ring(S106, 150, 260, Math.round(160 * k), fern), ...ring(S173, 250, 340, Math.round(160 * k), fern)], { cs: 150, cast: false, maxDist: 260 });
+  scatter('dead_tree_trunk', [...ring(S939, 50, 220, Math.round(40 * k), (x, z) => ({ x, z, y: H(x, z) - 0.06, s: 1.6 + rnd() * 2.2, sy: 1 + rnd() * 0.6, sz: 1 + rnd() * 0.6, yaw: rnd() * 6.28 })),
+    ...ring(S106, 140, 240, Math.round(20 * k), (x, z) => ({ x, z, y: H(x, z) - 0.06, s: 1.6 + rnd() * 2, yaw: rnd() * 6.28 }))], { cs: 300, maxDist: 600 });
   const log = (x, z) => ({ x, z, y: H(x, z) - 0.06, s: 1.6 + rnd() * 2.2, sy: 1 + rnd() * 0.6, sz: 1 + rnd() * 0.6, yaw: rnd() * 6.28, tilt: (rnd() - 0.5) * 0.1 });
   scatter('dead_tree_trunk', [...ring(TGT, CLEAR_R - 10, CLEAR_R + 220, Math.round(46 * k), log), ...ring(FOB, 150, 300, Math.round(16 * k), log)], { cs: 300, maxDist: 600 });
   const stump = (x, z) => ({ x, z, y: H(x, z) - 0.08, s: 0.6 + rnd() * 0.8, yaw: rnd() * 6.28 });
@@ -696,7 +721,7 @@ const crash = new THREE.Group(); scene.add(crash);
 
 // ───────────────────────────── forward base ─────────────────────────────
 const fob = new THREE.Group(); scene.add(fob);
-let hazmats = [];
+let hazmats = [], fobDoor = null; const FOB_CELL = new V3();
 (function buildFob() {
   const padTex = canvasTex(512, 512, (g, w) => {
     g.fillStyle = '#8f8d88'; g.fillRect(0, 0, w, w);
@@ -738,6 +763,7 @@ let hazmats = [];
   const lab = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.12), new THREE.MeshStandardMaterial({ map: clabel, roughness: 0.7 })); lab.position.set(-cs / 2 - 0.085, 1.9, 0); lab.rotation.y = -Math.PI / 2; cell.add(lab);
   const big = decal(canvasTex(256, 256, (g) => drawLogo(g, 128, 128, 110, '#e6e3da')), 1.6, 1.6); big.position.set(0, 1.9, -cs / 2 - 0.085); big.rotation.y = Math.PI; cell.add(big);
   cell.position.copy(at(-34, -4)); cell.rotation.y = 0.35; fob.add(cell);
+  FOB_CELL.copy(cell.position); fobDoor = { m: door, open: { p: door.position.clone(), r: door.rotation.y }, shut: { p: new V3(0, cs * 0.5, cs / 2 + 0.06), r: 0 }, k: 0, closing: false };
   // notices at the road and around the pad
   putBoard(noticeTex(['FORWARD OPERATING BASE  ΔS-2', '!AUTHORISED PERSONNEL ONLY', 'MTF NU-7 "HAMMER DOWN"', 'ALL TRAFFIC STOP AND IDENTIFY']), 2.4, 1.5, -78, -14, -Math.PI / 2 + 0.2);
   putBoard(noticeTex(['!SCP-096 RECEIVING AREA', 'EYES DOWN WHEN THE SUBJECT', 'IS UNLOADED. NO CAMERAS.', 'NO PHOTOGRAPHY OF ANY KIND']), 1.8, 1.12, -20, -10, 1.9);
@@ -1107,9 +1133,24 @@ function updHeadPos() { if (s096.head) s096.head.getWorldPosition(headPos); else
 
 // ───────────────────────────── MTF Nu-7 team ─────────────────────────────
 const team = [];
+let secTpl = null, personN = 0;
+// a Site-64 security officer with the same procedural skeleton as the team (for the 173 crate crew)
+function makePerson(name) {
+  const c = SkeletonUtils.clone(secTpl); const g = fitModel(c, 1.8); g.updateMatrixWorld(true);
+  const bones = {};
+  c.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; if (!o.isBone) return; const k = o.name.replace(/^mixamorig:?/, '').replace(/_\d+$/, ''); if (!/^(Hips|Spine|Spine1|Spine2|Neck|LeftArm|LeftForeArm|RightArm|RightForeArm|LeftUpLeg|LeftLeg|LeftFoot|RightUpLeg|RightLeg|RightFoot)$/.test(k)) return;
+    o.userData.rest = o.quaternion.clone(); o.userData.P = o.parent.getWorldQuaternion(new THREE.Quaternion()); bones[k] = o; });
+  scene.add(g);
+  return { g, bones, pos: new V3(), phase: Math.random() * 6, moving: 0, slot: 20 + personN++, alive: true, state: 'op', name, fall: 0, look: 0, carry: 0 };
+}
 const crew = { alive: true, state: 'hiding', pos: new V3(), g: null, bones: {}, fall: 0, slot: -1, warned: false };
 (function buildTeam() {
   const crewSrc = SkeletonUtils.clone(gGuard.scene);              // before the team's camo and kit: the transport crew wear Foundation security whites
+  secTpl = SkeletonUtils.clone(gGuard.scene); secTpl.updateMatrixWorld(true);       // Site-64 security for the other containments: whites, arms down
+  secTpl.traverse((o) => {
+    if (o.isBone && /LeftArm(_|$)/.test(o.name.replace('mixamorig', ''))) rotateBoneWorld(o, new V3(0, 0, 1), -1.25);
+    if (o.isBone && /RightArm(_|$)/.test(o.name.replace('mixamorig', ''))) rotateBoneWorld(o, new V3(0, 0, 1), 1.25);
+  });
   const tpl = gGuard.scene; tpl.updateMatrixWorld(true);
   tpl.traverse((o) => {
     if (o.isBone && /LeftArm(_|$)/.test(o.name.replace('mixamorig', ''))) rotateBoneWorld(o, new V3(0, 0, 1), -1.25);
@@ -1154,7 +1195,7 @@ const crew = { alive: true, state: 'hiding', pos: new V3(), g: null, bones: {}, 
   }
 })();
 // on foot: after you set down, you're Hammer-1 on point with SCRAMBLE goggles, an M4 and the hood
-const foot = { active: false, used: false, done: false, pos: new V3(), yaw: 0, pitch: 0, slot: 2, goggles: true, gog: 'ok', gogT: 0, nextFault: 22, faultLen: 3, bagT: 0, bob: 0, moving: 0,
+const foot = { op: null, crouch: false, hold: 0, active: false, used: false, done: false, pos: new V3(), yaw: 0, pitch: 0, slot: 2, goggles: true, gog: 'ok', gogT: 0, nextFault: 22, faultLen: 3, bagT: 0, bob: 0, moving: 0,
   ammo: 30, mags: 3, reloadT: 0, recoil: 0, flashT: 0, facePx: 0, faceSeen: false, masked: false, swap: 0 };
 const mission = { stage: 'preflight', t: 0, bag: 0, board: 0, deployedAt: null, inWedge: false, objIdx: 0, enragedAt: null, ended: false, flags: {} };
 
@@ -1260,13 +1301,22 @@ async function startAudio(muted) {
   const ctx = audio.ctx = QS.has('silentaudio') ? new OfflineAudioContext(2, 44100 * 120, 44100) : new AudioContext();   // silentaudio: test the graph without any output
   const files = { rotor: 'rotor.m4a', cabin: 'cabin.m4a', wind: 'wind.mp3', switch: 'switch-1.m4a', lever: 'lever.m4a', thunder: 'thunder-far.m4a', gear: 'gear-motor.m4a',
     // SCP-096's own sounds and music from SCP – Containment Breach (CC BY-SA 3.0)
-    s96trig: 'scpcb/Triggered.m4a', s96scream: 'scpcb/Scream.m4a', s96sob: 'scpcb/096.m4a', s96angered: 'scpcb/096Angered.m4a', s96chase: 'scpcb/096Chase.m4a' };
+    s96trig: 'scpcb/Triggered.m4a', s96scream: 'scpcb/Scream.m4a', s96sob: 'scpcb/096.m4a', s96angered: 'scpcb/096Angered.m4a', s96chase: 'scpcb/096Chase.m4a',
+    // the rest of the breach, same source
+    s173snap: 'scpcb/173_NeckSnap1.m4a', s173rattle1: 'scpcb/173_Rattle1.m4a', s173rattle2: 'scpcb/173_Rattle2.m4a', s173rattle3: 'scpcb/173_Rattle3.m4a', s173drag: 'scpcb/173_StoneDrag.m4a',
+    s106breath: 'scpcb/106_Breathing.m4a', s106corr1: 'scpcb/106_Corrosion1.m4a', s106corr2: 'scpcb/106_Corrosion2.m4a', s106decay: 'scpcb/106_Decay0.m4a', s106decay1: 'scpcb/106_Decay1.m4a', s106laugh: 'scpcb/106_Laugh.m4a',
+    s939alert1: 'scpcb/939_0Alert1.m4a', s939alert2: 'scpcb/939_0Alert2.m4a', s939attack: 'scpcb/939_0Attack1.m4a',
+    s939lure1: 'scpcb/939_0Lure1.m4a', s939lure2: 'scpcb/939_0Lure2.m4a', s939lure3: 'scpcb/939_0Lure3.m4a', s939lure4: 'scpcb/939_0Lure4.m4a', s939lure5: 'scpcb/939_0Lure5.m4a',
+    s939lureb1: 'scpcb/939_1Lure1.m4a', s939lureb2: 'scpcb/939_1Lure2.m4a', s939lureb3: 'scpcb/939_1Lure3.m4a', s939lurec1: 'scpcb/939_2Lure1.m4a', s939lurec2: 'scpcb/939_2Lure2.m4a',
+    s682roar: 'scpcb/682_Roar.m4a' };
   await Promise.all(Object.entries(files).map(async ([k, f]) => { try { audio.buf[k] = await ctx.decodeAudioData(await (await fetch('./assets/sounds/' + f)).arrayBuffer()); } catch (e) { console.warn('sound', f, e); } }));
   // master → brick-wall limiter, so the scream can be very loud without clipping
   const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
-  const master = audio.nodes.master = ctx.createGain(); master.gain.value = 0.8; master.connect(lim).connect(ctx.destination);
+  const out = audio.nodes.out = ctx.createGain(); lim.connect(out).connect(ctx.destination);           // MASTER volume (settings)
+  const master = audio.nodes.master = ctx.createGain(); master.gain.value = 0.8; master.connect(lim);  // every sound effect goes through here (EFFECTS volume)
   // the scream gets its own loud bus straight into the limiter
   const sbus = audio.nodes.scream = ctx.createGain(); sbus.gain.value = 2.2; sbus.connect(lim);
+  audio.spatial = new Set();
   audio.screamBufs = Promise.all([renderScream('panic', 13.5, 11), renderScream('run', 6, 23)]);     // fallback if the real files fail
   const mus = audio.nodes.music = ctx.createGain(); mus.gain.value = 0.6; mus.connect(lim);
   // nose turret: a geared servo whine when it slews, a higher motor note when it zooms
@@ -1299,7 +1349,40 @@ async function startAudio(muted) {
   const loop = (k, gain) => { if (!audio.buf[k]) return null; const s = ctx.createBufferSource(); s.buffer = audio.buf[k]; s.loop = true; const g = ctx.createGain(); g.gain.value = gain; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 9000; s.connect(f).connect(g).connect(master); s.start(); return { s, g, f }; };
   audio.nodes.rotor = loop('rotor', 0.0); audio.nodes.cabin = loop('cabin', 0.0); audio.nodes.wind = loop('wind', 0.0);
   // low dread drone used when 096 is distressed
+  applySound();
   const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 41; const of = ctx.createBiquadFilter(); of.type = 'lowpass'; of.frequency.value = 160; const og = ctx.createGain(); og.gain.value = 0; o.connect(of).connect(og).connect(master); o.start(); audio.nodes.drone = { o, g: og };
+}
+// ── sound settings (title screen + pause menu): master, music, effects, which score ──
+const SND = (() => { const d = { master: 0.9, music: 0.7, fx: 0.9, score: 'auto' }; try { return Object.assign(d, JSON.parse(localStorage.getItem('scpg-sound') || '{}')); } catch (e) { return d; } })();
+function applySound() {
+  try { localStorage.setItem('scpg-sound', JSON.stringify(SND)); } catch (e) { /* storage blocked */ }
+  const n = audio.nodes; if (!audio.ctx || !n.out) return; const t = audio.ctx.currentTime;
+  n.out.gain.setTargetAtTime(SND.master, t, 0.05);
+  n.master.gain.setTargetAtTime(0.8 * SND.fx, t, 0.05); n.scream.gain.setTargetAtTime(2.2 * SND.fx, t, 0.05);
+  if (n.music) n.music.gain.setTargetAtTime(0.6 * SND.music, t, 0.05); if (n.bgm) n.bgm.gain.setTargetAtTime(0.62 * SND.music, t, 0.05);
+}
+function bindSoundUI(root) {
+  root.querySelectorAll('[data-snd]').forEach((el) => {
+    const k = el.dataset.snd; el.value = el.type === 'range' ? Math.round(SND[k] * 100) : SND[k];
+    const out = root.querySelector(`[data-sndv="${k}"]`); const show = () => { if (out) out.textContent = el.type === 'range' ? el.value + '%' : ''; };
+    show(); el.oninput = () => { SND[k] = el.type === 'range' ? el.value / 100 : el.value; show(); applySound(); syncSoundUI(); };
+  });
+}
+function syncSoundUI() { document.querySelectorAll('[data-snd]').forEach((el) => { const k = el.dataset.snd, v = el.type === 'range' ? Math.round(SND[k] * 100) : SND[k]; if (String(el.value) !== String(v)) el.value = v; const o = el.closest('.snd')?.querySelector(`[data-sndv="${k}"]`); if (o && el.type === 'range') o.textContent = el.value + '%'; }); }
+document.querySelectorAll('.snd').forEach(bindSoundUI);
+// positional one-shots: distance falloff + stereo pan from where the camera is facing
+function play3d(k, pos, vol = 1, rate = 1, loop = false) {
+  if (!audio.ctx || !audio.buf[k]) return null;
+  const ctx = audio.ctx, s = ctx.createBufferSource(); s.buffer = audio.buf[k]; s.loop = loop; s.playbackRate.value = rate;
+  const g = ctx.createGain(), p = ctx.createStereoPanner(); s.connect(g).connect(p).connect(audio.nodes.master);
+  const h = { s, g, p, pos, vol }; place3d(h, true); s.start(); audio.spatial.add(h); s.onended = () => audio.spatial.delete(h); return h;
+}
+const _r3 = new V3(), _d3 = new V3();
+function place3d(h, now) {
+  const d = Math.max(1, camera.position.distanceTo(h.pos)), k = h.vol * Math.min(1, 14 / d) * (1 - smooth(250, 900, d));
+  _r3.set(1, 0, 0).applyQuaternion(camera.quaternion); _d3.copy(h.pos).sub(camera.position).normalize();
+  const pan = clamp(_d3.dot(_r3), -1, 1) * 0.85, t = audio.ctx.currentTime;
+  if (now) { h.g.gain.value = k; h.p.pan.value = pan; } else { h.g.gain.setTargetAtTime(k, t, 0.05); h.p.pan.setTargetAtTime(pan, t, 0.05); }
 }
 const isOffline = () => typeof OfflineAudioContext !== 'undefined' && audio.ctx instanceof OfflineAudioContext;
 function ctxSuspend() { if (audio.ctx && !isOffline()) audio.ctx.suspend(); }
@@ -1320,10 +1403,19 @@ function beep(freq = 880, dur = 0.08, vol = 0.05) {
   const g = ctx.createGain(); g.gain.setValueAtTime(vol, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
   o.connect(g).connect(audio.nodes.master); o.start(); o.stop(ctx.currentTime + dur + 0.02);
 }
+function breachMood() {
+  const st = mission.stage;
+  if (['locate', 'insert', 'team', 'pickup', 'rtb'].includes(st) || s096.state === 'panic' || s096.state === 'run') return moodFor(st, s096.state, mission.ended);
+  if (mission.ended) return 'off';
+  if (st === 'preflight' && heli.landed) return 'calm';
+  const n = BR.nearestFor(heli.pos); return n && n.d < 1500 ? 'hunt' : 'travel';
+}
 function updateAudio(dt, airspeed) {
   if (!audio.ctx) return;
   const n = audio.nodes, inside = camMode === 'nose' || flir.full, t = audio.ctx.currentTime;
-  if (audio.score) { audio.score.setMood(foot.active ? 'off' : moodFor(mission.stage, s096.state, mission.ended), t); audio.score.update(t, dt); }   // on foot, "On Point" has it
+  const hunt = BR.hunting(), sc = SND.score;
+  if (audio.score) { audio.score.setMood(sc === 'off' || sc === 'classic' || hunt ? 'off' : foot.active ? (sc === 'eyesdown' ? 'hush' : 'off') : breachMood(), t); audio.score.update(t, dt); }   // on foot, "On Point" has it
+  if (audio.spatial) for (const h of audio.spatial) place3d(h, false);
   const far = foot.active ? clamp(22 / Math.max(22, camera.position.distanceTo(heli.pos)), 0.02, 1) : 1;
   if (n.rotor) { n.rotor.s.playbackRate.setTargetAtTime(0.86 + heli.col * 0.28, t, 0.3); n.rotor.g.gain.setTargetAtTime(heli.crashed ? 0 : (inside ? 0.45 : 0.85) * (0.55 + heli.col * 0.6) * far, t, 0.2); n.rotor.f.frequency.setTargetAtTime(inside ? 1400 : 9000, t, 0.2); }
   if (n.cabin) n.cabin.g.gain.setTargetAtTime(heli.crashed ? 0 : inside ? 0.35 : 0.05, t, 0.3);
@@ -1345,18 +1437,18 @@ function updateAudio(dt, airspeed) {
     n.servo.zo.frequency.setTargetAtTime(zoomIn ? 880 : 620, t, 0.25); n.servo.zo2.frequency.setTargetAtTime(zoomIn ? 1766 : 1244, t, 0.25);
   }
   if (audio.tracks) {
-    const calm = !mission.ended && s096.state !== 'panic' && s096.state !== 'run';
-    const wF = calm && !foot.active && !audio.score ? (mission.stage === 'preflight' ? 0.4 : 0.9) : 0, wM = calm && foot.active ? 0.62 : 0;   // "Eyes Down" is the flight score; "Hammer Down" only if it's missing
+    const calm = !mission.ended && s096.state !== 'panic' && s096.state !== 'run' && !hunt, themes = sc === 'auto' || sc === 'classic';
+    const wF = calm && !foot.active && (sc === 'classic' || (!audio.score && sc === 'auto')) ? (mission.stage === 'preflight' ? 0.4 : 0.9) : 0, wM = calm && foot.active && themes ? 0.62 : 0;   // "Eyes Down" is the flight score; "Hammer Down" if you pick it
     audio.tracks.flight.g.gain.setTargetAtTime(wF, t, wF > audio.tracks.flight.g.gain.value ? 2.2 : 0.6);
     audio.tracks.mtf.g.gain.setTargetAtTime(wM, t, wM > audio.tracks.mtf.g.gain.value ? 1.6 : 0.6);
     // the chase cue slams in the moment it starts running, and stays until it's over
-    const wC = !mission.ended && s096.state === 'run' && scare.t < 0 ? 1.0 : 0;
+    const wC = !mission.ended && (s096.state === 'run' || hunt) && scare.t < 0 && sc !== 'off' ? 1.0 : 0;
     if (audio.tracks.chase) audio.tracks.chase.g.gain.setTargetAtTime(wC, t, wC ? 0.05 : 0.8);
   }
   // the scream: louder and a little higher as it closes in
   if (audio.shriek) {
     const k = 1 - smooth(40, 1400, dist096);
-    audio.shriek.g.gain.setTargetAtTime(mission.flags.caught ? 0 : 0.6 + 0.8 * k, t, 0.1);
+    audio.shriek.g.gain.setTargetAtTime(mission.flags.caught || s096.state === 'contained' ? 0 : 0.6 + 0.8 * k, t, 0.1);
     audio.shriek.s.playbackRate.setTargetAtTime(audio.shriek.real ? 0.97 + 0.1 * k : 0.92 + 0.22 * k, t, 0.2);
   }
   if (n.sob) {
@@ -1655,7 +1747,36 @@ const OBJ = [
   'Land within 70 m of the subject to load it',
   'Fly back and land on the forward base pad',
 ];
-function renderObj() { $('#objl').innerHTML = OBJ.map((o, i) => `<li class="${i < mission.objIdx ? 'done' : i === mission.objIdx ? 'now' : ''}">${o}</li>`).join(''); }
+// the panel: the breach board (all five), then the procedure for whatever you're doing right now
+let objHtml = '';
+function renderObj(force) {
+  const el = $('#objl'); if (!el || !BR) return;
+  const d2 = (p) => Math.hypot(p.x - heli.pos.x, p.z - heli.pos.z);
+  const rows = [{ id: '096', name: 'SCP-096', cls: 'Euclid', st: s096.state === 'contained' ? 'contained' : ['panic', 'run'].includes(s096.state) ? 'enraged' : mission.stage === 'team' || mission.stage === 'pickup' || mission.stage === 'rtb' ? 'active' : 'loose', p: s096.root.position },
+    ...BR.ops.map((o) => ({ id: o.id, name: o.name, cls: o.cls, st: o.state === 'contained' ? 'contained' : o.id === '682' && BR.t682.st !== 'dormant' ? (BR.t682.st === 'chase' ? 'following' : 'moving') : o.state, p: o.target().pos }))];
+  const lab = { contained: 'CONTAINED', active: 'IN PROGRESS', loose: '', enraged: 'ENRAGED', following: 'FOLLOWING YOU', moving: 'ON THE MOVE' };
+  let html = `<div class="bbh"><span>SITE-64 BREACH</span><b>${containedCount()}/5</b></div>`;
+  html += rows.map((r) => `<div class="row ${r.st}"><i></i><b>${r.id}</b><span>${r.cls}</span><em>${lab[r.st] || (d2(r.p) / 1000).toFixed(1) + ' km'}</em></div>`).join('');
+  // what to do now
+  let title = '', steps = [], idx = 0, warn = false;
+  if (['panic', 'run'].includes(s096.state) && !mission.ended) {
+    warn = true;
+    if (foot.active && !foot.op) { title = 'SCP-096 SAW YOU · RUN'; steps = ['Run back to the helicopter. Now.', heli.ai ? 'It lifted without you. Hide behind the trees and pray.' : 'The crew lifts in seconds, with or without you', 'Once aboard: climb above 150 ft']; idx = heli.ai ? 1 : 0; }
+    else { title = 'SCP-096 SAW YOU · SURVIVE'; steps = ['Climb above 150 ft. It can\'t reach you up there', 'Don\'t land, and don\'t go low near it', 'Lead it away from the team on the ground', 'Bait it home: hover over the open SCP-096 cell at the base. It runs in, the door slams'];
+      const agl = heli.pos.y - H(heli.pos.x, heli.pos.z); idx = agl < 46 ? 0 : Math.hypot(heli.pos.x - FOB_CELL.x, heli.pos.z - FOB_CELL.z) < 600 ? 3 : 2; }
+  } else if (foot.active && foot.op) { const o = foot.op; title = `${o.name} · ${o.nick.toUpperCase()}`; steps = o.steps; idx = o.state === 'contained' ? o.steps.length - 1 : o.step; }
+  else if (foot.active || ['locate', 'insert', 'team', 'pickup', 'rtb'].includes(mission.stage)) { title = 'SCP-096 · THE SHY GUY'; steps = OBJ; idx = mission.objIdx; }
+  else {
+    const n = BR.nearestFor(heli.pos), d96 = s096.state !== 'contained' ? d2(s096.root.position) : Infinity;
+    if (BR.t682.st !== 'dormant' && BR.byId['682'].state !== 'contained' && (BR.t682.st === 'chase' || d2(BR.entities.lizard.position) < 2500)) { const o = BR.byId['682']; title = 'SCP-682 · LURE IT'; steps = o.steps; idx = Math.max(1, o.step); warn = BR.t682.st !== 'chase'; }
+    else if (heli.fuel < 300) { title = 'LOW FUEL'; steps = ['Land on the forward base pad to refuel']; }
+    else if (n && n.d < d96 && n.d < 2600) { const o = n.op; title = `${o.name} · ${o.nick.toUpperCase()}`; steps = o.steps; idx = o.step; }
+    else if (d96 < 2600) { title = 'SCP-096 · THE SHY GUY'; steps = OBJ; idx = mission.objIdx; }
+    else { title = 'PICK A TARGET'; steps = ['Fly to any red marker on the map (Tab: big map)', 'Land at the site to get out on foot (682 is caught from the air)', 'Land on the base pad any time to refuel and replace losses']; idx = mission.stage === 'preflight' ? -1 : 0; }
+  }
+  html += `<div class="proc${warn ? ' warn' : ''}"><h5>${title}</h5><ul>${steps.map((o, i) => `<li class="${i < idx ? 'done' : i === idx ? 'now' : ''}">${o}</li>`).join('')}</ul></div>`;
+  if (html !== objHtml || force) { objHtml = html; el.innerHTML = html; }
+}
 function advance(to) { if (to <= mission.objIdx) return; mission.objIdx = to; renderObj(); sfx('switch', 0.35); }
 
 // ───────────────────────────── HUD ─────────────────────────────
@@ -1692,7 +1813,9 @@ function drawMap(x0, y0, size) {
   }
   const mark = (x, z, col, label, r = 4) => { const [a, b] = P(x, z); g.fillStyle = col; g.beginPath(); g.arc(a, b, r, 0, 7); g.fill(); if (label) { g.fillStyle = '#fff'; g.font = `${10 * HDPR}px ${MONO}`; g.fillText(label, a + 6, b + 3); } };
   mark(FOB.x, FOB.z, '#9fd4ff', 'BASE', 4);
-  if (s096.state !== 'loaded') { const p = s096.root.position; mark(p.x, p.z, '#ff4a3d', s096.state === 'bagged' ? '096 (bagged)' : 'SCP-096', 4); }
+  if (s096.state === 'contained') mark(FOB_CELL.x - 120, FOB_CELL.z, '#8dffa0', '096 ✓', 3.5);
+  else if (s096.state !== 'loaded') { const p = s096.root.position; mark(p.x, p.z, '#ff4a3d', s096.state === 'bagged' ? '096 (bagged)' : '096', 4); }
+  BR.mapMarks(mark);
   for (const m of team) if (m.state !== 'aboard') mark(m.pos.x, m.pos.z, '#8dffa0', null, 2.2);
   // camera footprint
   { const [a, b] = P(flir.spi.x, flir.spi.z); g.strokeStyle = '#fff'; g.lineWidth = 1; g.strokeRect(a - 3, b - 3, 6, 6); }
@@ -1707,7 +1830,8 @@ function drawHud(fwdSpeed, vs, agl) {
   const g = hx, W = hud.width, Hh = hud.height, d = HDPR;
   if (scare.t >= 0) {
     g.clearRect(0, 0, W, Hh);
-    const fl = Math.random() < 0.5 ? 0.35 : 0.08; g.fillStyle = `rgba(160,0,0,${fl * (1 - smooth(1.2, 1.7, scare.t))})`; g.fillRect(0, 0, W, Hh);
+    const fl = Math.random() < 0.5 ? 0.35 : 0.08, rot = scare.who && scare.who.rot; g.fillStyle = rot ? `rgba(20,30,0,${0.3 + fl})` : `rgba(160,0,0,${fl * (1 - smooth(1.2, 1.7, scare.t))})`; g.fillRect(0, 0, W, Hh);
+    if (scare.who && scare.who.still && scare.t > 0.35) { g.fillStyle = '#000'; g.fillRect(0, 0, W, Hh); return; }
     for (let i = 0; i < 60; i++) { const y = Math.random() * Hh, h = (2 + Math.random() * 16) * d, v = Math.floor(Math.random() * 255); g.fillStyle = `rgba(${v},${v},${v},${0.08 + Math.random() * 0.25})`; g.fillRect(0, y, W, h); }
     if (scare.t > 1.3) { g.fillStyle = `rgba(0,0,0,${smooth(1.3, 1.85, scare.t)})`; g.fillRect(0, 0, W, Hh); }
     return;
@@ -1754,11 +1878,11 @@ function drawHud(fwdSpeed, vs, agl) {
   if (heli.altHold !== null) { g.save(); g.fillStyle = '#9fd4ff'; g.font = `600 ${11 * d}px ${MONO}`; g.fillText(heli.altHold < 1.5 ? 'HOLD ▼ LAND' : `HOLD ${Math.round(heli.altHold * FT)}`, cx + 222 * d, cy - 26 * d); g.restore(); }
   g.fillText(heli.landed ? 'WOW · ON GROUND' : '', bx + 24 * d, by + 72 * d);
   const aboard = team.filter((m) => m.state === 'aboard').length;
-  g.fillText(`CABIN ${aboard} OPS${s096.state === 'loaded' ? ' + SCP-096' : ''}`, bx + 24 * d, by + 92 * d);
+  g.fillText(`CABIN ${aboard} OPS${s096.state === 'loaded' ? ' + SCP-096' : ''} · ${containedCount()}/5 CONTAINED`, bx + 24 * d, by + 92 * d);
   // distance to the current point of interest
-  const goal = mission.stage === 'rtb' || mission.stage === 'preflight' ? FOB : s096.root.position;
+  const nav = navGoal(), goal = nav.pos;
   const gd = Math.hypot(goal.x - heli.pos.x, goal.z - heli.pos.z), gb = bearingOf(goal.x - heli.pos.x, goal.z - heli.pos.z);
-  g.fillText(`${goal === FOB ? 'BASE' : 'SITE'} ${pad3(gb)}° ${(gd / 1852).toFixed(1)} nm`, bx + 24 * d, by + 112 * d);
+  g.fillText(`${nav.label} ${pad3(gb)}° ${(gd / 1852).toFixed(1)} nm`, bx + 24 * d, by + 112 * d);
   { const rel = ((gb - hdg + 540) % 360 - 180) * 4 * d; if (Math.abs(rel) < 160 * d) { g.beginPath(); g.moveTo(cx + rel, 52 * d); g.lineTo(cx + rel - 4 * d, 58 * d); g.lineTo(cx + rel + 4 * d, 58 * d); g.closePath(); g.fillStyle = '#9fd4ff'; g.fill(); g.fillStyle = C; } }
   // camera panel symbology
   if (flir.on && !avert) {
@@ -1820,7 +1944,12 @@ function drawHud(fwdSpeed, vs, agl) {
   if (dist > 11500) warn.push(['LEAVING THE AREA, TURN BACK', '#ffcf4a']);
   if (heli.treeClear !== undefined && heli.treeClear < 3 && !heli.landed) warn.push([`TREES · CLEARANCE ${Math.max(0, heli.treeClear).toFixed(1)} m`, heli.treeClear < 1.2 ? '#ff4a3d' : '#ffb347']);
   if (s096.state === 'sit' && !avert && expoMain.px > 0.6) warn.push([expoMain.e > 0 ? 'ITS FACE IS IN YOUR VIEW · EYES DOWN (G)' : 'ITS FACE IS TURNED TOWARD YOU', expoMain.e > 0 ? '#ff4a3d' : '#ffb347']);
-  if (s096.state === 'run') warn.push([`SCP-096 INBOUND ${Math.round(s096.root.position.distanceTo(heli.pos))} m`, '#ff4a3d']);
+  if (s096.state === 'run' || s096.state === 'panic') {
+    if (agl < 60) warn.push(['CLIMB ABOVE 150 FT · IT CAN\'T REACH YOU UP THERE', '#ff4a3d']);
+    warn.push([s096.state === 'run' ? `SCP-096 INBOUND ${Math.round(s096.root.position.distanceTo(heli.pos))} m · BAIT IT INTO THE BASE CELL` : 'SCP-096 IS SCREAMING · CLIMB NOW', '#ff4a3d']);
+  }
+  BR.heliWarn(warn);
+  if (heli.landed && Math.hypot(heli.pos.x - FOB.x, heli.pos.z - FOB.z) < 20 && heli.fuel < 1199) warn.push([`REFUELLING ${Math.floor(heli.fuel / 60)}:${String(Math.floor(heli.fuel % 60)).padStart(2, '0')}`, '#9fd4ff']);
   if (mission.stage === 'team' && mission.bag > 0 && s096.state === 'sit') warn.push([`HOOD ${Math.round(mission.bag * 100)}%`, C]);
   if (mission.stage === 'pickup' && mission.board > 0) warn.push([`LOADING ${Math.round(mission.board * 100)}%`, C]);
   g.textAlign = 'center'; g.font = `700 ${17 * d}px ${MONO}`;
@@ -1946,16 +2075,20 @@ function step096(dt) {
     if (s096.rampage && living.length) { let bd = Infinity; for (const v of living) { const dd = v.pos.distanceTo(r.position); if (dd < bd) { bd = dd; preyV = v; } } prey = preyV.pos; }
     // anyone in its way dies
     for (const v of living) if (Math.hypot(v.pos.x - r.position.x, v.pos.z - r.position.z) < 2.4) killVictim(v);
+    // bait: hover over the open cell at the base and it runs straight in under you
+    let bait = false;
+    if (!preyV && !foot.active && Math.hypot(heli.pos.x - FOB_CELL.x, heli.pos.z - FOB_CELL.z) < 14) { prey = FOB_CELL; bait = true; }
+    if (bait && Math.hypot(r.position.x - FOB_CELL.x, r.position.z - FOB_CELL.z) < 1.2) { contain096(true); return; }
     const to = new V3(prey.x - r.position.x, 0, prey.z - r.position.z); const d = to.length();
     s096.runT = (s096.runT || 0) + dt;
     const v = lerp(45, 95, smooth(0, 3.5, s096.runT));          // bolts off at ~160 km/h and tops out around 340 km/h
-    const stopAt = preyV || foot.active ? 0.8 : 5;
+    const stopAt = bait ? 0 : preyV || foot.active ? 0.8 : 5;
     if (d > stopAt + 1) { to.divideScalar(d); r.position.addScaledVector(to, Math.min(d - stopAt, v * dt)); r.rotation.y = Math.atan2(to.x, to.z); }
     r.position.y = H(r.position.x, r.position.z);
     const agl = heli.pos.y - H(heli.pos.x, heli.pos.z);
     if (!preyV && foot.active && d < 3.2 && !mission.ended && scare.t < 0) startJumpscare(heli.ai ? 'Left behind. SCP-096 reached Hammer-1' : 'SCP-096 reached Hammer-1');
-    if (!preyV && !foot.active && d < 14 && agl < 45 && !mission.ended && scare.t < 0) { heli.crashed = true; heli.col = 0; startJumpscare('SCP-096 reached the aircraft'); }
-    if (d < 30) play096('Attack', 0.3); else play096('Run', 0.3);
+    if (!preyV && !bait && !foot.active && d < 14 && agl < 45 && !mission.ended && scare.t < 0) { heli.crashed = true; heli.col = 0; startJumpscare('SCP-096 reached the aircraft'); }
+    if (d < 30 && !bait) play096('Attack', 0.3); else play096('Run', 0.3);
   }
   // hood follows the head
   if (s096.bag.visible && !s096.bag.userData.fitted) fitHood();
@@ -1988,20 +2121,21 @@ function aiFly(dt) {
 }
 // ── death: it is in your face
 const scare = { t: -1, reason: '' };
-function startJumpscare(reason) {
+function startJumpscare(reason, who = null) {
   if (scare.t >= 0) return;
-  scare.t = 0; scare.reason = reason; mission.flags.caught = true; scare.yaw = null; scare.pitch = 0;
+  scare.t = 0; scare.reason = reason; scare.who = who; mission.flags.caught = true; scare.yaw = null; scare.pitch = 0;
   $('#radio').style.visibility = 'hidden'; $('#obj').classList.add('hidden');
   if (!foot.active) { camMode = 'nose'; camYaw = 0; camPitch = 0.1; }
   if (document.pointerLockElement) document.exitPointerLock?.();
-  play096('Run', 0.05);
+  if (!who) play096('Run', 0.05); else if (who.mixer && who.anim) who.mixer.play(who.anim, 0.05);
   if (audio.ctx) {
     const ctx = audio.ctx, now = ctx.currentTime;
     if (audio.shriek) audio.shriek.g.gain.setTargetAtTime(0, now, 0.02);
     if (audio.tracks) for (const tr of Object.values(audio.tracks)) tr.g.gain.setTargetAtTime(0, now, 0.02);
     if (audio.chase) audio.chase.g.gain.setTargetAtTime(0, now, 0.05);
-    const buf = audio.buf.s96scream || audio.buf.s96trig;
-    if (buf) { const s = ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = 1.08; const g = ctx.createGain(); g.gain.value = 3.2; s.connect(g).connect(audio.nodes.scream); s.start(now, Math.min(2.8, buf.duration - 2)); s.stop(now + 2.2); }
+    const buf = who ? audio.buf[who.sound] : audio.buf.s96scream || audio.buf.s96trig;
+    if (buf && who) { const s = ctx.createBufferSource(); s.buffer = buf; const g = ctx.createGain(); g.gain.value = 2.6; s.connect(g).connect(audio.nodes.scream); s.start(now); }
+    else if (buf) { const s = ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = 1.08; const g = ctx.createGain(); g.gain.value = 3.2; s.connect(g).connect(audio.nodes.scream); s.start(now, Math.min(2.8, buf.duration - 2)); s.stop(now + 2.2); }
     // the sting: a slam of noise and a sub drop
     const n = Math.floor(ctx.sampleRate * 1.4), b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0);
     for (let i = 0; i < n; i++) { const t = i / ctx.sampleRate; d[i] = (Math.random() * 2 - 1) * Math.exp(-t * 6) * 0.9 + Math.sin(2 * Math.PI * (90 - 55 * Math.min(1, t * 2)) * t) * Math.exp(-t * 2.5); }
@@ -2010,6 +2144,7 @@ function startJumpscare(reason) {
 }
 function stepJumpscare(dt) {
   if (!scare.hold) scare.t += dt;                                  // scare.hold: test hook to freeze a frame
+  if (scare.who) return stepScareWho(dt);
   if (s096.mixer) s096.mixer.update(dt);
   // put its head right in front of the eyes, lunging from 2.4 m to almost nothing
   const f = new V3(0, 0, -1).applyQuaternion(camera.quaternion); f.y *= 0.3; f.normalize();
@@ -2043,6 +2178,18 @@ function stepJumpscare(dt) {
   camera.rotateZ((Math.random() - 0.5) * 0.09 * k); camera.rotateX((Math.random() - 0.5) * 0.06 * k);
   if (scare.t > 1.9 && !mission.ended) endMission(false, scare.reason);
 }
+// the others: whatever caught you, right in your face, facing you
+function stepScareWho(dt) {
+  const w = scare.who; if (w.mixer && !w.still) w.mixer.mx.update(dt);
+  const f = new V3(0, 0, -1).applyQuaternion(camera.quaternion); f.y = 0; f.normalize();
+  const dist = w.still ? (scare.t < 0.12 ? 1.4 : 0.75) : lerp(2.8, 0.8, smooth(0, 0.4, scare.t)) + Math.sin(scare.t * 31) * 0.03;
+  w.root.visible = true;
+  const p = camera.position.clone().addScaledVector(f, dist + (w.fwd || 0)); p.y = camera.position.y - w.headH + (w.rot ? -0.05 : 0.05);
+  w.root.position.copy(p); w.root.rotation.set(0, Math.atan2(-f.x, -f.z) + (w.yawOff || 0), 0);
+  const k = 1 - smooth(0.9, 1.7, scare.t);
+  camera.rotateZ((Math.random() - 0.5) * 0.09 * k); camera.rotateX((Math.random() - 0.5) * 0.06 * k);
+  if (scare.t > 1.9 && !mission.ended) endMission(false, scare.reason);
+}
 // everyone on the ground who can die: the team (not aboard) and the transport survivor
 function victims() {
   const v = team.filter((m) => m.alive && m.state !== 'aboard' && m.state !== 'player' && m.state !== 'dead');
@@ -2053,7 +2200,7 @@ function killVictim(v) {
   if (!v.alive) return;
   v.alive = false; v.state = 'dead'; v.fall = 0; mission.deaths = (mission.deaths || 0) + 1;
   if (v.gun) v.gun.flash.visible = false;
-  const who = v === crew ? 'The driver' : `Hammer-${v.slot + 1}`;
+  const who = v.name || (v === crew ? 'The driver' : `Hammer-${v.slot + 1}`);
   radio(`${who} is down! ${who} is DOWN!`, v === crew ? 'HAMMER-1' : 'HAMMER ACTUAL', 'red');
   if (audio.ctx) { const n = Math.floor(audio.ctx.sampleRate * 0.5), b = audio.ctx.createBuffer(1, n, audio.ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) { const t = i / audio.ctx.sampleRate; d[i] = (Math.random() * 2 - 1) * Math.exp(-t * 14) + Math.sin(2 * Math.PI * 70 * t) * Math.exp(-t * 9) * 0.7; } const s = audio.ctx.createBufferSource(); s.buffer = b; const g = audio.ctx.createGain(); g.gain.value = clamp(40 / Math.max(40, camera.position.distanceTo(v.pos)), 0.05, 1) * 1.4; s.connect(g).connect(audio.nodes.master); s.start(); }
 }
@@ -2068,7 +2215,7 @@ function trigger096(src) {
 
 // ───────────────────────────── on foot: Hammer-1 ─────────────────────────────
 const viewmodel = new THREE.Group(); camera.add(viewmodel); scene.add(camera);
-const vmRifle = new THREE.Group(), vmHood = new THREE.Group();
+const vmRifle = new THREE.Group(), vmHood = new THREE.Group(), vmGadget = new THREE.Group();
 function buildViewmodel() {
   const k = mtfKit(); const r = k.rifle.clone(); r.rotation.y = Math.PI / 2; r.scale.setScalar(0.85); vmRifle.add(r);
   const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(1, 0.7, 0.3).multiplyScalar(6), blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
@@ -2079,36 +2226,61 @@ function buildViewmodel() {
   vmRifle.position.set(0.17, -0.16, -0.32);
   const hood = buildHood(); hood.scale.setScalar(0.9); hood.rotation.set(0.3, 0.4, 0.2); vmHood.add(hood, hand(0.03, -0.1, 0.05), hand(-0.07, -0.08, 0.03));
   vmHood.position.set(0.16, -0.2, -0.38);
-  viewmodel.add(vmRifle, vmHood); viewmodel.visible = false;
+  // a handheld unit (the 939 lure, the cage remote): rugged box, stubby antenna, a status LED
+  { const body = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.15, 0.05), new THREE.MeshStandardMaterial({ color: 0x3a3d33, roughness: 0.7 })); vmGadget.add(body);
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.09, 6), glove); ant.position.set(0.03, 0.11, 0); vmGadget.add(ant);
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff3020 })); led.position.set(-0.02, 0.05, 0.026); vmGadget.add(led); vmGadget.userData.led = led;
+    vmGadget.add(hand(0, -0.06, 0.02)); vmGadget.position.set(0.16, -0.2, -0.34); vmGadget.rotation.set(0.3, -0.3, 0); }
+  viewmodel.add(vmRifle, vmHood, vmGadget); viewmodel.visible = false;
   viewmodel.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.renderOrder = 10; } });
 }
 function updateViewmodel(dt) {
   foot.recoil = Math.max(0, foot.recoil - dt * 9); foot.flashT = Math.max(0, foot.flashT - dt); foot.swap = Math.max(0, foot.swap - dt);
   const bobX = Math.cos(foot.bob * 0.5) * 0.012 * foot.moving, bobY = Math.abs(Math.sin(foot.bob)) * 0.012 * foot.moving;
   const down = foot.swap > 0 ? Math.sin(foot.swap / 0.45 * Math.PI) * 0.25 : 0;
-  vmRifle.visible = foot.slot === 2; vmHood.visible = foot.slot === 3;
+  vmRifle.visible = foot.slot === 2; vmHood.visible = foot.slot === 3 && !foot.op;
+  vmGadget.visible = !!foot.op && foot.op.id === '939' && foot.slot !== 2; vmGadget.position.set(0.16 + bobX, -0.2 - bobY - down, -0.34);
+  if (vmGadget.visible) vmGadget.userData.led.material.color.setHex(foot.slot === 3 ? 0xff3020 : 0x30ff60);
   const reloadDip = foot.reloadT > 0 ? Math.sin(Math.min(1, foot.reloadT / 2.2) * Math.PI) * 0.18 : 0;
   vmRifle.position.set(0.19 + bobX, -0.19 - bobY - down - reloadDip, -0.36 + foot.recoil * 0.05); vmRifle.rotation.set(foot.recoil * 0.08 + reloadDip, 0, reloadDip * 0.8);
   vmHood.position.set(0.16 + bobX, -0.2 - bobY - down, -0.38);
   vmRifle.userData.flash.visible = foot.flashT > 0; vmRifle.userData.flash.material.rotation = Math.random() * 6;
 }
 buildViewmodel();
-function startFoot() {
-  foot.active = foot.used = true; foot.done = false; foot.bagT = 0; foot.slot = 2; foot.goggles = true; foot.gog = 'ok'; foot.nextFault = mission.t + 16 + Math.random() * 10;
+function startFoot(op = null) {
+  foot.op = op; foot.hold = 0; foot.crouch = false;
+  foot.active = true; foot.slot = 2;
   const side = new V3(Math.cos(heli.yaw), 0, -Math.sin(heli.yaw));
   foot.pos.copy(heli.pos).addScaledVector(side, 3.4); foot.pos.y = H(foot.pos.x, foot.pos.z);
-  const to = s096.root.position.clone().sub(foot.pos); foot.yaw = Math.atan2(-to.x, -to.z); foot.pitch = -0.05;
+  const tgt = op ? op.target().pos : s096.root.position;
+  const to = tgt.clone().sub(foot.pos); foot.yaw = Math.atan2(-to.x, -to.z); foot.pitch = -0.05;
+  sfx('lever', 0.6); heli.liftedSinceFoot = false;
+  if (op) { op.state = op.state === 'contained' ? 'contained' : 'active'; op.footStart(); renderObj(true); return; }
+  foot.used = true; foot.done = false; foot.bagT = 0; foot.goggles = true; foot.gog = 'ok'; foot.nextFault = mission.t + 16 + Math.random() * 10;
   team[0].state = 'player';
   radio('Doors open. You\'re on point, Hammer-1. The others go in blind behind you.', 'HAMMER ACTUAL');
   radio('Your SCRAMBLE goggles mask its face, but they\'re a beta unit and they drop out. When they fault, eyes down (G) until they reboot.', 'HAMMER ACTUAL', '', 4);
   radio('Click to look. WASD to walk, Shift to run. Get behind it, take the hood (3), hold F.', 'CREW CHIEF', 'crew', 9);
 }
 function exitFoot() {
-  foot.active = false; camMode = 'chase'; camYaw = 0; if (document.pointerLockElement) document.exitPointerLock?.();
+  const op = foot.op;
+  foot.active = false; foot.crouch = false; camMode = 'chase'; camYaw = 0; if (document.pointerLockElement) document.exitPointerLock?.();
+  heli.liftedSinceFoot = false;
+  if (op) {
+    op.footEnd(); if (op.state !== 'contained') op.state = 'loose';
+    radio(op.state === 'contained' ? `Hammer-1 aboard. ${op.name} is done. Your controls.` : `Hammer-1 aboard. We'll come back for ${op.name}. Your controls.`, 'CREW CHIEF', 'crew');
+    foot.op = null; sfx('lever', 0.6); renderObj(true); return;
+  }
   radio(foot.done ? 'Hammer-1 aboard. Your controls. Bring us in close to it, inside seventy metres.' : 'Hammer-1 aboard. Your controls. GO!', 'CREW CHIEF', 'crew');
   sfx('lever', 0.6);
 }
 function footKey(code) {
+  if (foot.op) {
+    if (code === 'Digit1' || code === 'Digit2' || code === 'Digit3') { const n = +code.slice(5); if (foot.slot !== n) { foot.slot = n; foot.swap = 0.45; sfx('switch', 0.4); } }
+    if (code === 'KeyR' && foot.slot === 2 && foot.ammo < 30 && foot.mags > 0 && foot.reloadT <= 0) { foot.reloadT = 2.2; sfx('lever', 0.35, 1.6); }
+    if (code === 'Tab') mapBig = !mapBig;
+    foot.op.footKey?.(code); return;
+  }
   if (code === 'Digit1') { foot.goggles = !foot.goggles; foot.swap = 0.45; sfx('switch', 0.5); radio(foot.goggles ? 'SCRAMBLE on.' : 'SCRAMBLE off. You have no face masking.', 'HAMMER-1', foot.goggles ? 'crew' : 'red'); }
   if (code === 'Digit2' && foot.slot !== 2) { foot.slot = 2; foot.swap = 0.45; sfx('switch', 0.4); }
   if (code === 'Digit3' && foot.slot !== 3) { foot.slot = 3; foot.swap = 0.45; sfx('switch', 0.4); }
@@ -2116,9 +2288,11 @@ function footKey(code) {
   if (code === 'Tab') mapBig = !mapBig;
 }
 function fireM4() {
+  if (foot.op && foot.slot !== 2) { if (foot.swap <= 0) foot.op.use?.(); return; }
   if (foot.slot !== 2 || foot.reloadT > 0 || foot.swap > 0) return;
   if (foot.ammo <= 0) { sfx('switch', 0.5, 0.6); return; }
   foot.ammo--; foot.recoil = 1; foot.flashT = 0.05; foot.pitch = Math.min(1.3, foot.pitch + 0.012); gunshot();
+  if (foot.op) { foot.op.onShot?.(new V3(0, 0, -1).applyQuaternion(camera.quaternion)); return; }
   // rounds do nothing to it. They do make it look up.
   const dir = new V3(0, 0, -1).applyQuaternion(camera.quaternion), hp = updHeadPos().clone().add(new V3(0, -0.6, 0));
   const rel = hp.clone().sub(camera.position), along = rel.dot(dir), miss = rel.clone().addScaledVector(dir, -along).length();
@@ -2136,8 +2310,9 @@ function gunshot(vol = 1) {
   s.connect(f).connect(g).connect(audio.nodes.master); s.start();
 }
 function stepFoot(dt) {
+  foot.crouch = !!key.KeyC;
   // the beta goggles: a warning flicker, then a few seconds of reboot with no masking
-  if (foot.goggles) {
+  if (foot.goggles && !foot.op) {
     if (foot.gog === 'ok' && mission.t > foot.nextFault) { foot.gog = 'warn'; foot.gogT = 1.3; beep(1200, 0.12, 0.06); radio('SCRAMBLE fault warning!', 'HAMMER-1', 'red'); }
     else if (foot.gog === 'warn') { foot.gogT -= dt; if (foot.gogT <= 0) { foot.gog = 'fault'; foot.gogT = 2.5 + Math.random() * 2.5; } }
     else if (foot.gog === 'fault') { foot.gogT -= dt; if (foot.gogT <= 0) { foot.gog = 'ok'; foot.nextFault = mission.t + 18 + Math.random() * 22; beep(700, 0.08, 0.04); } }
@@ -2145,17 +2320,24 @@ function stepFoot(dt) {
   if (foot.reloadT > 0) { foot.reloadT -= dt; if (foot.reloadT <= 0) { foot.ammo = 30; foot.mags--; } }
   const look = 1.6 * dt; if (key.ArrowLeft) foot.yaw += look; if (key.ArrowRight) foot.yaw -= look; if (key.ArrowUp) foot.pitch = Math.min(1.3, foot.pitch + look); if (key.ArrowDown) foot.pitch = Math.max(-1.3, foot.pitch - look);
   const f = (key.KeyW ? 1 : 0) - (key.KeyS ? 1 : 0), sd = (key.KeyD ? 1 : 0) - (key.KeyA ? 1 : 0);
-  const run = key.ShiftLeft || key.ShiftRight, spd = run && f > 0 ? 5.4 : 2.4;
+  const run = (key.ShiftLeft || key.ShiftRight) && !foot.crouch, spd = foot.crouch ? 1.3 : run && f > 0 ? 5.4 : 2.4;
   const fw = new V3(-Math.sin(foot.yaw), 0, -Math.cos(foot.yaw)), rt = new V3(Math.cos(foot.yaw), 0, -Math.sin(foot.yaw));
   const mv = fw.multiplyScalar(f).add(rt.multiplyScalar(sd));
   if (mv.lengthSq() > 0) {
     mv.normalize().multiplyScalar(spd * dt); const nx = foot.pos.x + mv.x, nz = foot.pos.z + mv.z;
     const blocked = treeHit(nx, nz, H(nx, nz), H(nx, nz) + 2, 0.4) || Math.hypot(nx - heli.pos.x, nz - heli.pos.z) < 2.6 || slopeAt(nx, nz) > 0.9
-      || (s096.root.visible && Math.hypot(nx - s096.root.position.x, nz - s096.root.position.z) < 1.0);   // it's solid
+      || (s096.root.visible && Math.hypot(nx - s096.root.position.x, nz - s096.root.position.z) < 1.0)   // it's solid
+      || (foot.op && foot.op.blocks?.(nx, nz));
     if (!blocked) { foot.pos.x = nx; foot.pos.z = nz; }
     foot.moving = Math.min(1, foot.moving + dt * 5); foot.bob += dt * spd * 2.6;
   } else foot.moving = Math.max(0, foot.moving - dt * 5);
   foot.pos.y = H(foot.pos.x, foot.pos.z);
+  if (foot.op) {
+    foot.op.footStep(dt);
+    const dh = Math.hypot(heli.pos.x - foot.pos.x, heli.pos.z - foot.pos.z);
+    if (dh < 4.6 && heli.landed && foot.op && foot.op.canExit() && (key.KeyE || foot.op.state === 'contained')) exitFoot();
+    return;
+  }
   // the hood: within arm's reach of its head, hood in hand, hold F
   const hp = updHeadPos(), near = Math.hypot(hp.x - foot.pos.x, hp.z - foot.pos.z);
   if (!foot.done && s096.state === 'sit') {
@@ -2175,7 +2357,42 @@ function stepFoot(dt) {
   const dh = Math.hypot(heli.pos.x - foot.pos.x, heli.pos.z - foot.pos.z);
   if (dh < 4.6 && !heli.ai && heli.pos.y - H(heli.pos.x, heli.pos.z) < 2 && (foot.done || s096.state === 'panic' || s096.state === 'run')) exitFoot();
 }
+function drawOpFootHud(g, W, Hh, d) {
+  const op = foot.op;
+  const vg = g.createRadialGradient(W / 2, Hh / 2, Math.min(W, Hh) * 0.38, W / 2, Hh / 2, Math.max(W, Hh) * 0.75);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.6)'); g.fillStyle = vg; g.fillRect(0, 0, W, Hh);
+  g.textAlign = 'center'; g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 3 * d;
+  const r = op.hud(g, W, Hh, d) || {};
+  if (r.header) { g.font = `600 ${13 * d}px ${MONO}`; g.fillStyle = r.header[1]; g.fillText(r.header[0], W / 2, 30 * d); }
+  const t = op.target(), dist = Math.hypot(t.pos.x - foot.pos.x, t.pos.z - foot.pos.z);
+  const brg = bearingOf(t.pos.x - foot.pos.x, t.pos.z - foot.pos.z), hdg = bearingOf(-Math.sin(foot.yaw), -Math.cos(foot.yaw)), rel = ((brg - hdg + 540) % 360) - 180;
+  g.font = `${12 * d}px ${MONO}`; g.fillStyle = '#cfe0d3';
+  const dh = Math.round(Math.hypot(heli.pos.x - foot.pos.x, heli.pos.z - foot.pos.z));
+  g.fillText(`HDG ${pad3(hdg)}   ·   ${t.label} ${Math.round(dist)} m ${rel > 8 ? '→' : rel < -8 ? '←' : '↑'}   ·   HELO ${dh} m`, W / 2, 50 * d);
+  // marker on the objective
+  { const q = t.pos.clone().add(new V3(0, 1.2, 0)).project(camera); if (q.z < 1 && Math.abs(q.x) < 1 && Math.abs(q.y) < 1 && dist > 2.5) { const sx = (q.x * 0.5 + 0.5) * W, sy = (0.5 - q.y * 0.5) * Hh; g.strokeStyle = 'rgba(159,212,255,.9)'; g.lineWidth = 1.5 * d; g.beginPath(); g.moveTo(sx, sy - 7 * d); g.lineTo(sx + 7 * d, sy); g.lineTo(sx, sy + 7 * d); g.lineTo(sx - 7 * d, sy); g.closePath(); g.stroke(); g.fillStyle = '#9fd4ff'; g.font = `600 ${10 * d}px ${MONO}`; g.fillText(t.label, sx, sy - 12 * d); } }
+  if (foot.slot === 2 && !avert) { g.strokeStyle = 'rgba(220,255,225,.85)'; g.lineWidth = 1.5 * d; const c = 6 * d, o = 4 * d + foot.recoil * 6 * d; g.beginPath(); g.moveTo(W / 2 - o - c, Hh / 2); g.lineTo(W / 2 - o, Hh / 2); g.moveTo(W / 2 + o, Hh / 2); g.lineTo(W / 2 + o + c, Hh / 2); g.moveTo(W / 2, Hh / 2 - o - c); g.lineTo(W / 2, Hh / 2 - o); g.moveTo(W / 2, Hh / 2 + o); g.lineTo(W / 2, Hh / 2 + o + c); g.stroke(); }
+  let prompt = r.prompt || '';
+  if (dh < 4.6 && heli.landed && op.state !== 'contained') prompt = 'PRESS E · BACK INTO THE HELICOPTER (ABORT)';
+  else if (!prompt && document.pointerLockElement !== canvas) prompt = 'CLICK TO LOOK AROUND';
+  if (prompt) { g.font = `600 ${15 * d}px ${MONO}`; g.fillStyle = r.promptCol || '#fff'; g.fillText(prompt, W / 2, Hh * 0.68); }
+  if (r.bar > 0) { const bw = 260 * d; g.strokeStyle = '#fff'; g.lineWidth = d; g.strokeRect(W / 2 - bw / 2, Hh * 0.7, bw, 10 * d); g.fillStyle = '#8dffa0'; g.fillRect(W / 2 - bw / 2, Hh * 0.7, bw * r.bar, 10 * d); }
+  hotbar(g, W, Hh, d, op.kit().map(([k, name, sub, bad], i) => ({ k, name, sub, sel: foot.slot === i + 1, bad })));
+  g.textAlign = 'left'; g.shadowBlur = 0;
+}
+function hotbar(g, W, Hh, d, slots) {
+  const sw = 128 * d, sh = 46 * d, x0 = W / 2 - (sw * slots.length + 8 * d * (slots.length - 1)) / 2, y0 = Hh - 64 * d;
+  slots.forEach(({ k, name, sub, sel, on, bad }, i) => {
+    const x = x0 + i * (sw + 8 * d);
+    g.fillStyle = sel ? 'rgba(141,255,160,.22)' : 'rgba(10,14,12,.6)'; g.fillRect(x, y0, sw, sh);
+    g.strokeStyle = sel ? '#8dffa0' : on ? 'rgba(141,255,160,.6)' : 'rgba(255,255,255,.25)'; g.lineWidth = (sel ? 2 : 1) * d; g.strokeRect(x, y0, sw, sh);
+    g.textAlign = 'left'; g.fillStyle = '#8dffa0'; g.font = `600 ${10 * d}px ${MONO}`; g.fillText(k, x + 6 * d, y0 + 14 * d);
+    g.fillStyle = '#fff'; g.font = `600 ${12 * d}px ${MONO}`; g.fillText(name, x + (k.length > 1 ? 46 : 20) * d, y0 + 20 * d);
+    g.fillStyle = bad || sub === 'FAULT' || sub === 'OFF' ? '#ff6b5e' : '#cfe0d3'; g.font = `${11 * d}px ${MONO}`; g.fillText(sub, x + (k.length > 1 ? 46 : 20) * d, y0 + 36 * d);
+  });
+}
 function drawFootHud(g, W, Hh, d) {
+  if (foot.op) return drawOpFootHud(g, W, Hh, d);
   const now = performance.now() / 1000, flick = foot.gog === 'warn' && Math.sin(now * 40) > 0;
   // goggle housing: dark vignette, faint scanlines, green-grey tint when the unit is up
   const vg = g.createRadialGradient(W / 2, Hh / 2, Math.min(W, Hh) * 0.35, W / 2, Hh / 2, Math.max(W, Hh) * 0.72);
@@ -2253,7 +2470,12 @@ function poseOperator(m, dt) {
   poseBone(m, 'Spine2', AX, breathe * 0.6);
   // arms
   const hooding = m.slot === 0 && m.state === 'hood' && s096.state === 'sit';
-  if (hooding) {                                   // reaching up over the subject's head, working the hood down
+  if (m.carry != null && m.slot >= 20) {          // two-handed carry of the crate; carry > 0 lifts it overhead
+    const k = m.carry;
+    poseBone(m, 'LeftArm', AX, lerp(-0.55, -2.7, k), AZ, lerp(-0.32, -0.15, k)); poseBone(m, 'RightArm', AX, lerp(-0.55, -2.7, k), AZ, lerp(0.32, 0.15, k));
+    poseBone(m, 'LeftForeArm', AX, lerp(-0.6, -0.15, k)); poseBone(m, 'RightForeArm', AX, lerp(-0.6, -0.15, k));
+    poseBone(m, 'Neck', AX, 0.25);
+  } else if (hooding) {                                   // reaching up over the subject's head, working the hood down
     const k = Math.sin(t * 2.2) * 0.12;
     poseBone(m, 'LeftArm', AX, -1.65 + k, AZ, -0.25); poseBone(m, 'RightArm', AX, -1.65 - k, AZ, 0.25);
     poseBone(m, 'LeftForeArm', AX, -0.5); poseBone(m, 'RightForeArm', AX, -0.5);
@@ -2320,7 +2542,25 @@ function stepTeam(dt) {
 function stepMission(dt, info) {
   mission.t += dt;
   const st = mission.stage, d096 = Math.hypot(heli.pos.x - s096.root.position.x, heli.pos.z - s096.root.position.z);
-  if (st === 'preflight' && !heli.landed && info && info.agl > 12) { mission.stage = 'transit'; advance(1); radio('HAMMER 2, Overwatch. Cleared up the valley. Follow the road north, about 3.5 nautical miles.', 'OVERWATCH'); }
+  if (!heli.landed) heli.liftedSinceFoot = true;
+  if (st === 'preflight' && !heli.landed && info && info.agl > 12) { mission.stage = 'transit'; advance(1); radio('HAMMER 2, Overwatch. Off the pad. Five targets on your map; pick any. SCP-096 is north up the road, about 3.5 nautical miles.', 'OVERWATCH'); }
+  // the base: fuel, and replacements for anyone you lost
+  if (heli.landed && heli.landedTime > 1 && Math.hypot(heli.pos.x - FOB.x, heli.pos.z - FOB.z) < 20 && !foot.active) {
+    if (heli.fuel < 1190 && !mission.flags.refuel) { mission.flags.refuel = true; radio('Fuel truck\'s on you. Keep her turning.', 'CREW CHIEF', 'crew'); }
+    heli.fuel = Math.min(1200, heli.fuel + 45 * dt);
+    const lost = team.filter((m) => !m.alive || (m.state !== 'aboard' && m.state !== 'player' && s096.state === 'contained'));
+    if (lost.length && !mission.flags.replaced) { mission.flags.replaced = true; radio(`${lost.length} replacement operator${lost.length > 1 ? 's' : ''} aboard from base.`, 'CREW CHIEF', 'crew'); }
+    lost.forEach((m) => { m.alive = true; m.state = 'aboard'; m.fall = 0; m.g.rotation.x = 0; });
+  } else if (!heli.landed) { mission.flags.refuel = false; mission.flags.replaced = false; }
+  // setting down at one of the other sites: out you go
+  if (heli.landed && heli.landedTime > 1.5 && !foot.active && heli.liftedSinceFoot !== false && !heli.ai) {
+    const r = BR.landedAt(heli.pos);
+    if (r && r.msg && !mission.flags['msg' + Math.round(heli.pos.x)]) { mission.flags['msg' + Math.round(heli.pos.x)] = true; radio(r.msg, 'HAMMER ACTUAL'); }
+    else if (r && r.op) {
+      if (s096.state === 'loaded') { if (!mission.flags.has096) { mission.flags.has096 = true; radio('We\'ve got SCP-096 strapped in the back. Base first, then this.', 'HAMMER ACTUAL'); } }
+      else startFoot(r.op);
+    }
+  }
   if (mission.stage === 'transit' && d096 < 1900) { mission.stage = 'locate'; advance(2); radio('Site in sight. Wreck on the left of the road. Get the camera on it, but keep it wide until you know which way it\'s facing.', 'HAMMER ACTUAL'); radio(`Last reported facing: ${compass(faceBearing())} (${pad3(faceBearing())}).`, 'OVERWATCH', '', 5); }
   if (mission.stage === 'locate' || mission.stage === 'transit') {
     if (flir.spi.distanceTo(s096.root.position) < 25 && flir.fov <= 8 && !avert) { mission.stage = 'insert'; advance(3); radio('Subject acquired on the camera. It\'s sitting by the breached cell.', 'HAMMER 2', 'crew'); radio('Copy. Put us down behind it. I want it facing away when my people get out.', 'HAMMER ACTUAL', '', 3); }
@@ -2332,7 +2572,7 @@ function stepMission(dt, info) {
       const to = new V3(heli.pos.x - s096.root.position.x, 0, heli.pos.z - s096.root.position.z).normalize();
       mission.inWedge = to.dot(faceVec()) > Math.cos(55 * Math.PI / 180);
       mission.stage = 'team'; advance(4); mission.deployedAt = heli.pos.clone();
-      team.forEach((m, i) => { m.state = 'walk'; m.home = heli.pos.clone(); m.pos.set(heli.pos.x + Math.cos(heli.yaw) * 2.2 + (i - 2.5) * 0.9, 0, heli.pos.z - Math.sin(heli.yaw) * 2.2 + (i % 2) * 0.8); });
+      team.forEach((m, i) => { if (!m.alive) return; m.state = 'walk'; m.home = heli.pos.clone(); m.pos.set(heli.pos.x + Math.cos(heli.yaw) * 2.2 + (i - 2.5) * 0.9, 0, heli.pos.z - Math.sin(heli.yaw) * 2.2 + (i % 2) * 0.8); });
       sfx('lever', 0.6);
       startFoot();
       if (mission.inWedge) radio('HAMMER 2, you set down in its sightline. If it so much as lifts its head, eyes down!', 'HAMMER ACTUAL', 'red', 4);
@@ -2366,10 +2606,46 @@ function stepMission(dt, info) {
       }
     } else if (mission.board > 0 && !heli.landed) { mission.board = Math.max(0, mission.board - dt / 4); }
   }
-  if (mission.stage === 'rtb' && heli.landed && heli.landedTime > 2 && Math.hypot(heli.pos.x - FOB.x, heli.pos.z - FOB.z) < 18) endMission(true, 'SCP-096 recontained');
+  if (mission.stage === 'rtb' && heli.landed && heli.landedTime > 2 && Math.hypot(heli.pos.x - FOB.x, heli.pos.z - FOB.z) < 18) contain096(false);
   // enraged with nowhere to go: fuel
   if (heli.fuel <= 0 && heli.landed && !mission.ended && s096.state !== 'run') endMission(false, 'Out of fuel');
 }
+
+// ───────────────────────────── the breach: progress, checkpoints ─────────────────────────────
+const ALL_IDS = ['096', '173', '939', '106', '682'];
+const containedIds = () => ALL_IDS.filter((id) => id === '096' ? s096.state === 'contained' : BR.byId[id].state === 'contained');
+const containedCount = () => containedIds().length;
+function navGoal() {
+  if (mission.stage === 'rtb' || heli.fuel < 240) return { pos: FOB, label: 'BASE' };
+  if (s096.state === 'run' || s096.state === 'panic') return { pos: FOB_CELL, label: 'BASE CELL' };
+  const n = BR.nearestFor(heli.pos), d96 = s096.state !== 'contained' ? Math.hypot(heli.pos.x - s096.root.position.x, heli.pos.z - s096.root.position.z) : Infinity;
+  if (!n && d96 === Infinity) return { pos: FOB, label: 'BASE' };
+  return !n || d96 < n.d ? { pos: s096.root.position, label: '096' } : { pos: n.pos, label: n.op.id };
+}
+function contain096(enraged) {
+  if (s096.state === 'contained') return;
+  s096.state = 'contained'; s096.bag.visible = false; mission.stage = 'done'; advance(7);
+  if (enraged) {
+    s096.root.position.copy(FOB_CELL); s096.root.visible = true; play096('Panik', 0.3); fobDoor.closing = true; mission.flags.enragedContain = true;
+    if (audio.ctx) { const t = audio.ctx.currentTime; if (audio.chase) audio.chase.g.gain.setTargetAtTime(0, t, 0.5); if (audio.angered) audio.angered.g.gain.setTargetAtTime(0, t, 0.5); }
+    sfx('lever', 1, 0.45); sfx('thunder', 0.5, 2.2);
+    radio('IT\'S IN THE CELL! DOOR! DOOR! ...Door is shut. It\'s screaming at the walls. It can\'t get out.', 'OVERWATCH', 'red');
+    radio('SCP-096 is contained. Still enraged, but contained. Hell of a flight, HAMMER 2.', 'HAMMER ACTUAL', '', 4);
+  } else {
+    s096.root.visible = false;
+    radio('Subject unloaded. It\'s in the cell, hooded and quiet. SCP-096 is contained.', 'OVERWATCH', 'crew');
+  }
+  team.forEach((m) => { if (m.alive && m.state !== 'aboard' && m.state !== 'player') m.state = 'aboard'; });
+  contained({ id: '096', name: 'SCP-096' });
+}
+function contained(op) {
+  const n = containedCount();
+  try { localStorage.setItem('scpg-breach', JSON.stringify({ ids: containedIds(), t: Math.round(mission.t), deaths: mission.deaths || 0 })); } catch (e) { /* storage blocked */ }
+  sfx('switch', 0.6); renderObj(true);
+  if (n >= 5) { radio('All five recontained. Site-64 is secure. Bring everyone home, HAMMER.', 'OVERWATCH', 'crew', 6); setTimeout(() => endMission(true, 'Site-64 breach contained'), 9000); }
+  else radio(`${n} of 5 contained. ${5 - n} still loose.`, 'OVERWATCH', '', 7);
+}
+function loadCheckpoint() { try { const c = JSON.parse(localStorage.getItem('scpg-breach') || 'null'); return c && Array.isArray(c.ids) && c.ids.length && c.ids.length < 5 ? c : null; } catch (e) { return null; } }
 
 // ───────────────────────────── cameras ─────────────────────────────
 const camPos = new V3(heli.pos.x, heli.pos.y + 8, heli.pos.z + 30);
@@ -2381,12 +2657,14 @@ function shake(k) {
   camera.rotateX(a * (Math.sin(t * 17.3) * 0.6 + Math.sin(t * 29.1 + 1.3) * 0.4));
   camera.rotateZ(a * 0.7 * (Math.sin(t * 15.1 + 0.7) * 0.5 + Math.sin(t * 33.7) * 0.5));
 }
+let extraShake = 0;
 function updateCamera(dt) {
   heliRoot.position.copy(heli.pos); heliRoot.quaternion.copy(heliQuat());
   heliRoot.updateMatrixWorld(true);
   if (foot.active) {
     const bob = Math.sin(foot.bob) * 0.035 * foot.moving, sway = Math.cos(foot.bob * 0.5) * 0.02 * foot.moving;
-    camera.position.set(foot.pos.x + Math.cos(foot.yaw) * sway, foot.pos.y + 1.68 + bob, foot.pos.z - Math.sin(foot.yaw) * sway);
+    foot.eye = lerp(foot.eye || 1.68, foot.crouch ? 1.08 : 1.68, Math.min(1, dt * 8));
+    camera.position.set(foot.pos.x + Math.cos(foot.yaw) * sway, foot.pos.y + foot.eye + bob, foot.pos.z - Math.sin(foot.yaw) * sway);
     camera.rotation.set(foot.pitch + foot.recoil * 0.04, foot.yaw, 0, 'YXZ'); camera.fov = 72;
     if (camera.near !== 0.08) { camera.near = 0.08; camera.far = 26000; }
     viewmodel.visible = true; updateViewmodel(dt);
@@ -2407,6 +2685,7 @@ function updateCamera(dt) {
   }
   camera.updateProjectionMatrix();
   if (!foot.active) { viewmodel.visible = false; if (camera.near !== 0.5) { camera.near = 0.5; camera.far = 60000; } camera.rotation.order = 'XYZ'; }
+  if (extraShake > 0.001) { camera.rotateX((Math.random() - 0.5) * 0.05 * extraShake); camera.rotateZ((Math.random() - 0.5) * 0.04 * extraShake); extraShake *= Math.pow(0.15, dt); }
   if (debugCam) { camera.position.copy(debugCam.p); camera.lookAt(debugCam.t); camera.fov = debugCam.fov || 35; camera.updateProjectionMatrix(); }
   // nose camera
   const pod = podLocal.clone().applyMatrix4(heliRoot.matrixWorld);
@@ -2518,7 +2797,10 @@ function simulate(dt) {
   if (exposure > 1 && Math.floor(mission.t * 5) !== Math.floor((mission.t - dt) * 5)) beep(600 + exposure * 8, 0.05, 0.04);
   if (exposure >= 100) trigger096(foot.active ? 'point man, SCRAMBLE was down' : expoCam.e > expoMain.e ? 'camera feed' : 'canopy');
   // strobe blink
-  strobe.visible = s096.state !== 'loaded' && (mission.t % 1.1) < 0.09;
+  strobe.visible = s096.state !== 'loaded' && s096.state !== 'contained' && (mission.t % 1.1) < 0.09;
+  BR.step(dt);
+  if (fobDoor && fobDoor.closing && fobDoor.k < 1) { fobDoor.k = Math.min(1, fobDoor.k + dt * 3); fobDoor.m.position.lerpVectors(fobDoor.open.p, fobDoor.shut.p, fobDoor.k); fobDoor.m.rotation.y = lerp(fobDoor.open.r, fobDoor.shut.r, fobDoor.k); }
+  if (Math.floor(mission.t * 2) !== Math.floor((mission.t - dt) * 2)) renderObj();
   // dust under the rotor
   dust(dt, info.agl);
   pumpRadio();
@@ -2586,53 +2868,80 @@ function dust(dt, agl) {
   }
 }
 
+// ───────────────────────────── the breach ─────────────────────────────
+const capEl = $('#caption');
+function caption(t) { if (!capEl) return; capEl.textContent = t; capEl.classList.add('on'); clearTimeout(caption.h); caption.h = setTimeout(() => capEl.classList.remove('on'), 4200); }
+BR = createBreach({
+  THREE, V3, scene, camera, H, clamp, lerp, smooth, foot, heli, key, MONO, uTime, glowTex,
+  S: { S173, S939, S106, S682, BASIN, FOB, TGT },
+  models: { g173, g106, g939, g682, gCrate, gHaz },
+  canvasTex, noticeTex, drawLogo, decal, milPart, place, fitModel, occluded, bearingOf, makePerson, poseOperator, killVictim,
+  radio, sfx, caption, play3d, startJumpscare, crashOut, endMission, contained,
+  t: () => mission.t, now: () => performance.now() / 1000, scareT: () => scare.t, ctxTime: () => (audio.ctx ? audio.ctx.currentTime : 0),
+  ammoText: () => (foot.reloadT > 0 ? 'RELOAD' : `${foot.ammo}/${foot.mags * 30}`), addShake: (k) => { extraShake = Math.max(extraShake, k); },
+});
+renderObj(true);
+
 // ───────────────────────────── flow ─────────────────────────────
 function setPause(v) { paused = v; $('#pause').classList.toggle('hidden', !v); if (audio.ctx) v ? ctxSuspend() : ctxResume(); }
 $('#resume').onclick = () => setPause(false);
-$('#restart2').onclick = () => location.reload();
+$('#restart2').onclick = () => { const u = new URL(location.href); u.searchParams.delete('autostart'); if (loadCheckpoint()) u.searchParams.set('resume', '1'); location.href = u.toString(); };
 async function start(opts = {}) {
   $('#title').classList.add('hidden'); $('#obj').classList.remove('hidden');
+  if (opts.resume) { const c = loadCheckpoint(); if (c) { BR.restore(c.ids.filter((i) => i !== '096')); if (c.ids.includes('096')) { s096.state = 'contained'; s096.root.visible = false; mission.stage = 'done'; mission.objIdx = 7; } mission.deaths = c.deaths || 0; mission.resumed = c.ids.length; mission.t = c.t || 0; } }
+  else { try { localStorage.removeItem('scpg-breach'); } catch (e) { /* storage blocked */ } }
   await startAudio(!!opts.mute);
-  running = true; renderObj();
-  radio('HAMMER 2, Overwatch. Six Nu-7 operators aboard, hood packed. You are cleared off the pad.', 'OVERWATCH');
-  radio('Collective up (Shift) to lift. H gives you hover hold if you need it.', 'CREW CHIEF', 'crew', 4);
-  radio('Remember the rule. Nobody looks at its face. Not with your eyes, not on the camera.', 'HAMMER ACTUAL', '', 8);
+  running = true; renderObj(true);
+  if (mission.resumed) radio(`HAMMER 2, Overwatch. Picking up where we left off: ${mission.resumed} of 5 contained. Cleared off the pad.`, 'OVERWATCH');
+  else {
+    radio('HAMMER 2, Overwatch. Site-64 has breached. Five anomalies are loose in the Kettle Range. Six Nu-7 aboard. You are cleared off the pad.', 'OVERWATCH');
+    radio('Every one of them on your map. Any order you like. Land at the base any time for fuel.', 'OVERWATCH', '', 5);
+  }
+  radio('Collective up (Shift) to lift. H gives you hover hold, V holds your height.', 'CREW CHIEF', 'crew', 9);
+  radio('And remember the 096 rule. Nobody looks at its face. Not with your eyes, not on the camera.', 'HAMMER ACTUAL', '', 13);
   if (audio.ctx) setTimeout(() => sfx('thunder', 0.25), 15000);
 }
 $('#go').onclick = () => start();
+{ const cp = loadCheckpoint(), b = $('#resume0'); if (b && cp) { b.classList.remove('hidden'); b.querySelector('span').textContent = `${cp.ids.length}/5 contained`; b.onclick = () => start({ resume: true }); } }
 { const gs = $('#gfx'); if (gs) { gs.value = GFX; gs.onchange = () => { try { localStorage.setItem('hd-gfx', gs.value); } catch (e) { /* storage blocked */ } const u = new URL(location.href); u.searchParams.set('q', gs.value); location.href = u.toString(); }; } }
-$('#go').disabled = false; $('#go').textContent = 'BEGIN MISSION'; loadEl.textContent = 'Ready. Headphones recommended.';
+$('#go').disabled = false; $('#go').textContent = loadCheckpoint() ? 'NEW OPERATION' : 'BEGIN OPERATION'; if (loadCheckpoint()) $('#go').classList.add('ghost'); loadEl.textContent = 'Ready. Headphones recommended.';
 
 function grade() {
   if (!mission.flags.success) return '—';
-  let s = 100 - heli.maxExpo * 0.6 - (mission.inWedge ? 15 : 0) + Math.min(10, heli.fuel / 60);
-  return s > 92 ? 'A' : s > 78 ? 'B' : s > 60 ? 'C' : 'D';
+  let sc = 100 - heli.maxExpo * 0.3 - (mission.deaths || 0) * 6 - (mission.flags.enragedContain ? 15 : 0) - (mission.inWedge ? 8 : 0) - Math.max(0, mission.t - 1500) / 60;
+  return sc > 90 ? 'A' : sc > 76 ? 'B' : sc > 58 ? 'C' : 'D';
 }
 function endMission(ok, why) {
   if (mission.ended) return; mission.ended = true; mission.flags.success = ok; running = true;
+  if (ok) { try { localStorage.removeItem('scpg-breach'); } catch (e) { /* storage blocked */ } }
   const mm = Math.floor(mission.t / 60), ss = String(Math.floor(mission.t % 60)).padStart(2, '0');
-  const caught = mission.flags.caught || s096.state === 'run' || s096.state === 'panic';
+  const ids = containedIds(), n = ids.length;
+  const rows = [['096', 'SCP-096', 'Euclid', s096.state === 'contained' ? (mission.flags.enragedContain ? 'Contained (baited into the base cell while enraged)' : 'Contained, hooded') : ['panic', 'run'].includes(s096.state) ? 'Enraged, loose' : 'Loose'],
+    ...BR.ops.map((o) => [o.id, o.name, o.cls, o.state === 'contained' ? 'Contained' : 'Loose'])];
   const lines = ok
-    ? 'SCP-096 was hooded by MTF Nu-7 without visual contact and flown to the forward base, where it was transferred to a replacement containment cell. No further casualties.'
-    : /Hammer-1/.test(why) ? `Hammer-1 made unprotected visual contact with the face of SCP-096 at T+${Math.floor(mission.enragedAt / 60)}:${String(Math.floor(mission.enragedAt % 60)).padStart(2, '0')}.${heli.ai ? ' HAMMER 2 lifted off without them to save the aircraft and the rest of the team.' : ''} SCP-096 reached Hammer-1 seconds later. <span class="bar">████████ ███████</span>. Order 05-ΔS remains open.`
-    : caught ? `Visual contact was made with the face of SCP-096 at T+${Math.floor(mission.enragedAt / 60)}:${String(Math.floor(mission.enragedAt % 60)).padStart(2, '0')}. The subject entered its distress phase and then travelled to the aircraft. HAMMER 2 is lost. <span class="bar">████████████████ ███ █████</span>. Order 05-ΔS remains open.`
-      : `Recovery was not completed: ${why.toLowerCase()}. SCP-096 remains uncontained in the Kettle Range. A second recovery team is being assembled.`;
+    ? `All five anomalies that escaped Site-64 were recontained by MTF Nu-7 “Hammer Down” in ${mm} minute${mm === 1 ? '' : 's'}. ${mission.deaths ? `${mission.deaths} personnel were lost.` : 'No personnel were lost.'} Site-64 is secure.`
+    : `The operation ended at T+${mm}:${ss}: ${why}. ${n} of 5 anomalies had been recontained.${n && n < 5 ? ' Their containment holds; you can resume from this checkpoint.' : ''} <span class="bar">████████ ███████</span>.`;
+  const cp = !ok && loadCheckpoint();
   $('#endDoc').innerHTML = `
     <div class="hdr"><svg width="40" height="40" viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#16140f" stroke-width="7"/><circle cx="50" cy="50" r="17" fill="none" stroke="#16140f" stroke-width="7"/></svg>
-    <div><div class="t">SCP FOUNDATION · INCIDENT REPORT 096-ΔS</div><div class="s">MTF NU-7 “HAMMER DOWN”</div></div></div>
-    <div class="res" style="color:${ok ? '#1d5b2a' : '#a32018'}">${ok ? 'SCP-096 RECONTAINED' : 'RECOVERY FAILED'}</div>
+    <div><div class="t">SCP FOUNDATION · INCIDENT REPORT 64-B</div><div class="s">SITE-64 CONTAINMENT BREACH · MTF NU-7 “HAMMER DOWN”</div></div></div>
+    <div class="res" style="color:${ok ? '#1d5b2a' : '#a32018'}">${ok ? 'BREACH CONTAINED' : 'OPERATION FAILED'}</div>
     <p>${lines}</p>
+    <table class="ents">${rows.map(([id, nm, cl, st]) => `<tr class="${st.startsWith('Contained') ? 'ok' : 'no'}"><td>${nm}</td><td>${cl}</td><td>${st}</td></tr>`).join('')}</table>
     <table>
       <tr><td>Outcome</td><td>${why}</td></tr>
       <tr><td>Mission time</td><td>${mm}:${ss}</td></tr>
-      <tr><td>Peak face exposure</td><td>${Math.round(heli.maxExpo)}%</td></tr>
-      <tr><td>Casualties</td><td>${mission.deaths ? mission.deaths + (mission.deaths === 1 ? ' killed' : ' killed') : 'none'}</td></tr>
-      <tr><td>Insertion</td><td>${mission.deployedAt ? (mission.inWedge ? 'inside the subject\'s sightline' : 'behind the subject') : 'not completed'}</td></tr>
-      <tr><td>Fuel remaining</td><td>${Math.floor(heli.fuel / 60)} min</td></tr>
+      <tr><td>Contained</td><td>${n} of 5</td></tr>
+      <tr><td>Casualties</td><td>${mission.deaths ? mission.deaths + ' killed' : 'none'}</td></tr>
+      <tr><td>Peak face exposure (096)</td><td>${Math.round(heli.maxExpo)}%</td></tr>
       <tr><td>Crew rating</td><td>${grade()}</td></tr>
     </table>
-    <div class="btns"><button class="btn" onclick="location.reload()">FLY AGAIN</button></div>`;
-  setTimeout(() => { $('#end').classList.remove('hidden'); if (audio.ctx) ctxSuspend(); }, ok ? 1500 : 400);
+    <div class="btns">${cp ? `<button class="btn" id="endResume">RESUME · ${cp.ids.length}/5 KEPT</button>` : ''}<button class="btn ghost" id="endNew">${ok ? 'FLY AGAIN' : 'NEW OPERATION'}</button></div>`;
+  setTimeout(() => {
+    $('#end').classList.remove('hidden'); if (audio.ctx) ctxSuspend();
+    const r = $('#endResume'); if (r) r.onclick = () => { const u = new URL(location.href); u.searchParams.set('resume', '1'); u.searchParams.delete('autostart'); location.href = u.toString(); };
+    $('#endNew').onclick = () => { try { localStorage.removeItem('scpg-breach'); } catch (e) { /* storage blocked */ } const u = new URL(location.href); u.searchParams.delete('resume'); location.href = u.toString(); };
+  }, ok ? 1500 : 400);
 }
 
 // ───────────────────────────── test hooks ─────────────────────────────
@@ -2641,8 +2950,10 @@ window.__game = {
   get exposure() { return exposure; }, get expo() { return { main: expoMain, cam: expoCam }; },
   step(sec = 1, dt = 1 / 30) { const n = Math.round(sec / dt); for (let i = 0; i < n; i++) simulate(dt); render(dt); return this.snap(); },
   snap() { return { stage: mission.stage, obj: mission.objIdx, t: +mission.t.toFixed(1), pos: heli.pos.toArray().map((v) => +v.toFixed(1)), agl: +(heli.pos.y - H(heli.pos.x, heli.pos.z)).toFixed(1), col: +heli.col.toFixed(2), landed: heli.landed, crashed: heli.crashed, s096: s096.state, face: Math.round(faceBearing()), exposure: +exposure.toFixed(1), ended: mission.ended, bag: +mission.bag.toFixed(2), board: +mission.board.toFixed(2), fuel: Math.round(heli.fuel) }; },
+  BR, startFootOp: (id) => startFoot(BR.byId[id]), exitFoot, contain096, containedIds, renderObj, SND, applySound, loadCheckpoint, FOB_CELL,
   set debugCam(v) { debugCam = v; }, crew, victims, rotorClearance, crownRadiusAt, play096, renderScream, renderMusic, audio, foot, startFoot, fireM4, scare, startJumpscare, holdHeight(on) { heli.altHold = on ? Math.max(3, heli.pos.y - H(heli.pos.x, heli.pos.z)) : null; },
   trigger: trigger096, setFace(b) { s096.yaw = s096.yawTo = yawForBearing(b); s096.root.rotation.y = s096.yaw; },
 };
 requestAnimationFrame(frame);
-if (QS.has('autostart')) start({ mute: QS.has('mute') });
+if (QS.has('autostart')) start({ mute: QS.has('mute'), resume: QS.has('resume') });
+else if (QS.has('resume') && loadCheckpoint()) { const b = $('#resume0'); if (b) b.classList.add('pulse'); }

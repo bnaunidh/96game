@@ -1,10 +1,11 @@
 # Credits
 
-**Hammer Down** is a fan game built on SCP Foundation content. A thankdapro project.
+**SCP Games · Hammer Down: Site-64 Breach** is a fan game built on SCP Foundation content. A thankdapro project.
 
 ## SCP content
 - **SCP-096** ("The Shy Guy") was created by **Dr Dan** for the SCP Wiki — https://scp-wiki.wikidot.com/scp-096 — licensed **CC BY-SA 3.0**. The in-game briefing is a short paraphrase. This game, as a derivative, is shared under CC BY-SA 3.0 as well.
 - MTF Nu-7 ("Hammer Down") is SCP Wiki canon (CC BY-SA 3.0).
+- **SCP-173** (Moto42), **SCP-939**, **SCP-106** and **SCP-682**: SCP Wiki, CC BY-SA 3.0, authors as credited on each page — https://scp-wiki.wikidot.com/scp-173 · /scp-939 · /scp-106 · /scp-682. Briefings are short paraphrases; Site-64 and its breach are invented for this game.
 
 ## 3D models (Sketchfab, CC BY 4.0)
 | Model | Author | Link |
@@ -12,6 +13,11 @@
 | SCP-096 | ThatJamGuy | https://sketchfab.com/3d-models/86f6620d460945ef9992ea19126c675e |
 | SCP Foundation Guard (the Nu-7 operators) | ThatJamGuy | https://sketchfab.com/3d-models/11134bf497ba46eba645274511ff14f7 |
 | Hazmat (SCP Containment Breach) | SCPGames | https://sketchfab.com/3d-models/6361b4474c9b4e65b88b23cda4640a7c |
+| SCP-173 | ThatJamGuy | https://sketchfab.com/3d-models/e4ef798fb0284b31bf90bad0d3bc7fc8 |
+| SCP-106 | ThatJamGuy | https://sketchfab.com/3d-models/21296abb0a224acea2bce6cdd6005289 |
+| SCP-939 | ThatJamGuy | https://sketchfab.com/3d-models/1b99ae814fad47ebb558076e8b5beb49 |
+| Scp 682 | cg097 | https://sketchfab.com/3d-models/effff1cd246542919a0aad70eaad8bc5 |
+| SCP 173 Box (SCP Containment Breach) | SCPGames | https://sketchfab.com/3d-models/48ecf48e25884d11876d58cd35f8f4b7 |
 | US Army UH-60M Black Hawk low poly | Yi Tsung Lee (@WTigerTw) | https://sketchfab.com/3d-models/854bf0feee5b42dc92ac5329976f7942 |
 
 Changes: re-materialed the UH-60 (its spec-gloss material is no longer supported by three.js), lowered the guards' arms from the T-pose, scaled everything to real size. Trees, the wrecked transport, the forward base and the terrain are generated in code.
@@ -41,6 +47,10 @@ by Joonas Rikkonen ("Regalis") and contributors (sound: Regalis, Omniary, Class4
 phlip45, revo794, ENDSHN, Slagar, Tim Morrison, Vane Brain, Walach). https://github.com/Regalis11/scpcb
 Licensed CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/). Converted from Ogg Vorbis to AAC; otherwise unchanged.
 These five files stay under CC BY-SA 3.0.
+
+Also from SCP – Containment Breach, same authors and licence, converted to AAC and otherwise unchanged (`assets/sounds/scpcb/`, they stay CC BY-SA 3.0):
+173_NeckSnap1, 173_NeckSnap3, 173_Rattle1–3, 173_StoneDrag · 106_Breathing, 106_Corrosion1–2, 106_Decay0–1, 106_Laugh ·
+939_0Alert1–2, 939_0Attack1/3, 939_0Lure1–5, 939_1Lure1–3, 939_2Lure1–2 · 682_Roar.
 
 ## Music — original
 `assets/music/hammer-down.flac` ("Hammer Down", flying), `assets/music/on-point.flac` ("On Point", on foot) and `assets/music/chase.flac` ("Run", the chase) were composed for this game and

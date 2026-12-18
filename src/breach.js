@@ -1,0 +1,664 @@
+// SITE-64 BREACH: the other four. SCP-173 (watch it while it's boxed), SCP-939 (stay quiet, lure it into the cage),
+// SCP-106 (keep away from it while you power its chamber, then seal it in), SCP-682 (lead it from the air into the acid tank).
+// Everything the main game owns comes in through C; nothing here touches the 096 mission directly.
+export function createBreach(C) {
+  const { THREE, V3, scene, camera, H, clamp, lerp, smooth, S } = C;
+  const foot = C.foot, heli = C.heli, key = C.key;
+  const hyp = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+  const at = (c, dx, dz, up = 0) => new V3(c.x + dx, H(c.x + dx, c.z + dz) + up, c.z + dz);
+  const rr = Math.random;
+  const ops = [];
+
+  // ───────────────────────────── shared materials ─────────────────────────────
+  const concreteTex = C.canvasTex(512, 512, (g, w) => {
+    g.fillStyle = '#8e8b84'; g.fillRect(0, 0, w, w);
+    for (let i = 0; i < 9000; i++) { const c = 100 + rr() * 70; g.fillStyle = `rgba(${c},${c},${c - 6},.16)`; g.fillRect(rr() * w, rr() * w, 2, 2); }
+    for (let i = 0; i < 160; i++) { g.fillStyle = `rgba(40,36,30,${rr() * 0.07})`; const x = rr() * w; g.fillRect(x, 0, 2 + rr() * 8, rr() * w); }
+    for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(60,70,40,${rr() * 0.12})`; g.beginPath(); g.arc(rr() * w, w - rr() * 60, 6 + rr() * 30, 0, 7); g.fill(); }
+    g.strokeStyle = 'rgba(30,28,24,.35)'; g.lineWidth = 2; g.strokeRect(1, 1, w - 2, w - 2);
+  });
+  concreteTex.wrapS = concreteTex.wrapT = THREE.RepeatWrapping;
+  const concrete = new THREE.MeshStandardMaterial({ map: concreteTex, roughness: 0.93, envMapIntensity: 0.6 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x5f6266, roughness: 0.48, metalness: 0.8 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x232527, roughness: 0.6, metalness: 0.7 });
+  const hazTex = C.canvasTex(512, 64, (g) => { g.fillStyle = '#d9b21a'; g.fillRect(0, 0, 512, 64); g.fillStyle = '#111'; for (let x = -64; x < 512; x += 48) { g.beginPath(); g.moveTo(x, 64); g.lineTo(x + 24, 64); g.lineTo(x + 88, 0); g.lineTo(x + 64, 0); g.fill(); } });
+  hazTex.wrapS = THREE.RepeatWrapping;
+  const hazard = new THREE.MeshStandardMaterial({ map: hazTex, roughness: 0.6 });
+  function box(w, h, d, mat, parent, x, y, z, ry = 0) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; parent.add(m); return m;
+  }
+  function board(lines, w, h, parent, x, z, ry, base = 1.1) {
+    const grp = new THREE.Group(); grp.position.set(x, H(x, z), z); grp.rotation.y = ry;
+    for (const sx of [-w * 0.42, w * 0.42]) box(0.08, base + h, 0.08, steel, grp, sx, (base + h) / 2, -0.03);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.04), [steel, steel, steel, steel, new THREE.MeshStandardMaterial({ map: C.noticeTex(lines), roughness: 0.7 }), steel]);
+    b.position.y = base + h / 2; b.castShadow = true; grp.add(b); parent.add(grp); return grp;
+  }
+  // flashing red breach beacons
+  const beacons = [];
+  function beacon(parent, x, y, z) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: C.glowTex, color: new THREE.Color(1, 0.12, 0.05).multiplyScalar(6), blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    sp.position.set(x, y, z); sp.scale.setScalar(2.2); parent.add(sp); beacons.push(sp); return sp;
+  }
+  // a black, glossy, corroded stain (SCP-106's trail and its doorways)
+  const stainTex = C.canvasTex(256, 256, (g, w) => {
+    const gr = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.55, 'rgba(0,0,0,.92)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, w, w);
+    for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(0,0,0,${0.3 + rr() * 0.6})`; g.beginPath(); g.arc(w / 2 + (rr() - 0.5) * w * 0.8, w / 2 + (rr() - 0.5) * w * 0.8, 4 + rr() * 22, 0, 7); g.fill(); }
+  });
+  const stainMat = new THREE.MeshStandardMaterial({ color: 0x0a0b08, map: stainTex, transparent: true, depthWrite: false, roughness: 0.15, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -4 });
+  function stain(r) { const m = new THREE.Mesh(new THREE.CircleGeometry(1, 24), stainMat); m.rotation.x = -Math.PI / 2; m.scale.setScalar(r); m.receiveShadow = true; scene.add(m); return m; }
+  // model holders: base at y = 0, front turned to +Z
+  function holder(gltfScene, size, axis, yaw) {
+    const h = C.fitModel(gltfScene, size, axis); h.rotation.y = yaw;
+    const root = new THREE.Group(); root.add(h);
+    root.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; if (o.isMesh && o.material) { o.material.metalness = 0; o.material.envMapIntensity = 0.7; } });
+    scene.add(root); return root;
+  }
+  function mixerFor(gl, root) {
+    const mx = new THREE.AnimationMixer(root), acts = {};
+    for (const c of gl.animations) acts[c.name] = mx.clipAction(c);
+    const st = { mx, acts, cur: null };
+    st.play = (name, fade = 0.35, ts = 1) => { const a = acts[name]; if (!a) return; a.timeScale = ts; if (st.cur === a) return; a.reset().setEffectiveWeight(1).fadeIn(fade).play(); if (st.cur) st.cur.fadeOut(fade); st.cur = a; };
+    return st;
+  }
+  // spatial one-shots
+  const say = (k, pos, vol = 1, rate = 1) => C.play3d(k, pos, vol, rate);
+  const pick = (arr) => arr[Math.floor(rr() * arr.length)];
+
+  // generic per-op hold-F progress
+  function holdF(near, dt, secs) { if (near && key.KeyF) { foot.hold = Math.min(1, (foot.hold || 0) + dt / secs); return foot.hold >= 1; } return false; }
+
+  // ═════════════════════════════ SCP-173 · Site-64 yard ═════════════════════════════
+  const o173 = { id: '173', name: 'SCP-173', nick: 'The Sculpture', cls: 'Euclid', site: S.S173, lzR: 380, state: 'loose', step: 0,
+    steps: ['Land in the Site-64 yard, 60 m or more from it', 'Keep it in sight. The crate team only moves while you watch', 'Blink (Space) while they\'re far from it, never when they\'re close', 'Hold it in view while they box it', 'Walk back to the helicopter'],
+    rule: 'It moves when nobody is looking at it. Blink at the wrong time and it\'s on you.' };
+  ops.push(o173);
+  const yard = new THREE.Group(); scene.add(yard);
+  const blockers = [];          // boxes that hide the statue from view
+  (function buildSite64() {
+    const c = S.S173;
+    // the yard: a cracked concrete apron
+    const apTex = concreteTex.clone(); apTex.repeat.set(10, 7); apTex.needsUpdate = true;
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(130, 90), new THREE.MeshStandardMaterial({ map: apTex, roughness: 0.95, color: 0xb9b5ad, polygonOffset: true, polygonOffsetFactor: -2 }));
+    apron.rotation.x = -Math.PI / 2; apron.position.set(c.x, c.y + 0.04, c.z - 20); apron.receiveShadow = true; yard.add(apron);
+    // the entrance block of Site-64: concrete, the emblem, a blast door forced half open
+    const B = new THREE.Group(); B.position.set(c.x, c.y, c.z - 62); yard.add(B);
+    const cTex = concreteTex.clone(); cTex.repeat.set(5, 2); cTex.needsUpdate = true; const wallM = new THREE.MeshStandardMaterial({ map: cTex, roughness: 0.92 });
+    box(46, 13, 20, wallM, B, 0, 6.5, 0); box(48, 1, 22, concrete, B, 0, 13.4, 0);
+    box(10, 2.4, 6, steel, B, -12, 15, 2); box(6, 2, 5, steel, B, 14, 14.9, -3);
+    const door = box(7.5, 7, 0.6, dark, B, 2.6, 3.5, 10.35); door.rotation.y = 0.0;
+    box(8.6, 0.6, 1.2, hazard, B, 0, 7.7, 10.3); box(0.6, 7.4, 1.2, hazard, B, -4.3, 3.7, 10.3); box(0.6, 7.4, 1.2, hazard, B, 4.3, 3.7, 10.3);
+    const gap = box(3.6, 7, 0.3, new THREE.MeshBasicMaterial({ color: 0x050505 }), B, -2.3, 3.5, 10.12); gap.castShadow = false;
+    const logo = C.decal(C.canvasTex(256, 256, (g) => C.drawLogo(g, 128, 128, 110, '#1b1a17')), 6, 6); logo.position.set(-13, 7.5, 10.02); B.add(logo);
+    const name = C.decal(C.canvasTex(1024, 192, (g) => { g.fillStyle = '#1b1a17'; g.font = 'bold 120px Helvetica, Arial'; g.fillText('SITE-64', 20, 140); }), 12, 2.25); name.position.set(12, 9.2, 10.02); B.add(name);
+    blockers.push(new THREE.Box3().setFromCenterAndSize(new V3(c.x, c.y + 6.5, c.z - 62), new V3(46, 13, 20)));
+    beacon(B, -4.9, 8.3, 10.9); beacon(B, 4.9, 8.3, 10.9); beacon(B, -22, 14.5, 10.5); beacon(B, 22, 14.5, 10.5);
+    // out-buildings from the base pack, floodlights, barriers, the crates people dropped
+    const put = (n, x, z, yaw, hgt) => { const g = C.milPart(n); if (!g) return; const b = new THREE.Box3().setFromObject(g); g.scale.multiplyScalar(hgt / Math.max(0.01, b.max.y - b.min.y)); g.position.set(c.x + x, H(c.x + x, c.z + z), c.z + z); g.rotation.y = yaw; yard.add(g);
+      const bb = new THREE.Box3().setFromObject(g); blockers.push(bb); };
+    put('Garage', -48, -30, Math.PI / 2, 5.2); put('Watchtower_1', 56, -50, -0.6, 9); put('Watchtower_2', -60, 20, 2.2, 9);
+    put('Military_Outpost_1', 44, 6, -1.4, 3.4); put('Roadway_Light_1', -20, 8, 0.4, 7); put('Roadway_Light_2', 24, -18, 2.4, 7);
+    for (const [x, z, y] of [[-30, 2, 0.4], [30, 4, -0.5], [8, 22, 3.0]]) C.place('flood_lights', c.x + x, c.z + z, y, 1, yard);
+    for (let i = 0; i < 7; i++) C.place('concrete_road_barrier_02', c.x - 18 + i * 6.2, c.z + 30 + (i % 2) * 1.5, (rr() - 0.5) * 0.3, 1.5, yard);
+    [['wooden_military_crate', -8, -16], ['wooden_military_crate', -6.6, -16.4], ['old_military_crate', 14, -24], ['Barrel_01', 18, -8], ['Barrel_01', 18.8, -7.2], ['medical_box', -12, 4], ['ammo_box', 6, -30]]
+      .forEach(([n, x, z]) => C.place(n, c.x + x, c.z + z, rr() * 6, 1.2, yard));
+    board(['!SITE-64 · CONTAINMENT BREACH', 'ALL PERSONNEL EVACUATE', 'SCP-173 · SCP-939 · SCP-106', 'SCP-682 · SCP-096'], 2.6, 1.6, yard, c.x - 10, c.z + 24, 0.1);
+    board(['!SCP-173 · EUCLID', 'DO NOT BREAK EYE CONTACT', 'ANNOUNCE EVERY BLINK', 'THREE PERSONNEL MINIMUM'], 1.8, 1.12, yard, c.x + 9, c.z - 48, 0.05);
+  })();
+  const statue = holder(C.models.g173.scene, 2.1, 'y', 0); const STATUE_HOME = at(S.S173, 2, -10); statue.position.copy(STATUE_HOME); o173.faceYaw = Math.PI; statue.rotation.y = Math.PI;   // the model's face is on its −Z side
+  const crate = holder(C.models.gCrate.scene, 2.7, 'y', 0); crate.traverse((o) => { if (o.isMesh && o.material) { o.material = o.material.clone(); o.material.roughness = 0.6; o.material.metalness = 0.5; } });
+  crate.visible = false;
+  const t173 = { eyes: 1, blinkT: 0, moving: false, bearers: [], box: 0, drop: 0, rattleAt: 0, target: null, crateAt: new V3() };
+  function seen173() {
+    if (!foot.active || foot.op !== o173 || t173.blinkT > 0 || key.KeyG) return false;
+    const c = statue.position.clone(); c.y += 1.2;
+    const d = camera.position.distanceTo(c); if (d > 170) return false;
+    const q = c.clone().project(camera); if (q.z > 1 || Math.abs(q.x) > 0.82 || Math.abs(q.y) > 0.88) return false;
+    if (C.occluded(camera.position, c)) return false;
+    const ray = new THREE.Ray(camera.position.clone(), c.clone().sub(camera.position).normalize()), hit = new V3();
+    for (const b of blockers) if (ray.intersectBox(b, hit) && hit.distanceTo(camera.position) < d - 0.5) return false;
+    return true;
+  }
+  function victims173() { const v = t173.bearers.filter((m) => m.alive); if (foot.active && foot.op === o173) v.push({ player: true, pos: foot.pos, alive: true }); return v; }
+  function snap(v) {
+    say('s173snap', v.pos, 1.4);
+    if (v.player) { C.startJumpscare('SCP-173 reached Hammer-1 during a blink', { root: statue, headH: 1.85, yawOff: o173.faceYaw || 0, sound: 's173snap', still: true }); return; }
+    C.killVictim(v);
+  }
+  o173.footStart = () => {
+    t173.eyes = 1; t173.blinkT = 0; t173.box = 0; t173.drop = 0; crate.visible = true; o173.step = 1;
+    // two Site-64 security officers with the containment crate, out of the aircraft with you
+    if (!t173.bearers.length) for (let i = 0; i < 2; i++) t173.bearers.push(C.makePerson(i ? 'Officer Reyes' : 'Officer Hale'));
+    const side = new V3(Math.cos(heli.yaw), 0, -Math.sin(heli.yaw)), back = new V3(Math.sin(heli.yaw), 0, Math.cos(heli.yaw));
+    t173.bearers.forEach((m, i) => { m.alive = true; m.fall = 0; m.state = 'op'; m.carry = 0; m.g.rotation.set(0, 0, 0); m.pos.copy(heli.pos).addScaledVector(side, 3.4).addScaledVector(back, 2.5 + i * 0.2).addScaledVector(side, (i - 0.5) * 1.4); m.pos.y = H(m.pos.x, m.pos.z); m.g.visible = true; });
+    C.radio('Hale and Reyes from Site-64 security have the crate. They move only while you have eyes on it.', 'OVERWATCH');
+    C.radio('Your eyes are the only thing holding it, Hammer-1. Space to blink. Blink early, never when they\'re next to it.', 'HAMMER ACTUAL', '', 5);
+  };
+  o173.footEnd = () => { if (o173.state !== 'contained') { t173.bearers.forEach((m) => { m.g.visible = false; }); crate.visible = false; t173.box = 0; } };
+  o173.footStep = (dt) => {
+    if (o173.state === 'contained') return;
+    // eyes: a blink every ~9 s whether you like it or not
+    if (t173.blinkT > 0) t173.blinkT -= dt;
+    else { t173.eyes -= dt / 10; if (t173.eyes <= 0) blink(); }
+    const seen = seen173();
+    const living = victims173();
+    // it moves when nobody is looking, straight for whoever is nearest
+    if (!seen && living.length && hyp(foot.pos, statue.position) < 160) {
+      let best = null, bd = Infinity; for (const v of living) { const d = hyp(v.pos, statue.position); if (d < bd) { bd = d; best = v; } }
+      if (!t173.moving && C.now() > t173.rattleAt) { say(pick(['s173rattle1', 's173rattle2', 's173rattle3']), statue.position.clone(), 1.1); t173.rattleAt = C.now() + 0.4; }
+      t173.moving = true;
+      const to = new V3(best.pos.x - statue.position.x, 0, best.pos.z - statue.position.z), d = to.length();
+      if (d > 0.01) { to.divideScalar(d); statue.position.addScaledVector(to, Math.min(Math.max(0, d - 0.6), 30 * dt)); statue.rotation.y = Math.atan2(to.x, to.z) + (o173.faceYaw || 0); }
+      statue.position.y = H(statue.position.x, statue.position.z);
+      if (d < 1.0) snap(best);
+      if (t173.box > 0) { t173.box = 0; t173.drop = 0; C.radio('It moved! It\'s out of the box line!', 'HALE', 'red'); }
+    } else t173.moving = false;
+    // the bearers: toward it while it's watched, frozen when it isn't
+    const alive = t173.bearers.filter((m) => m.alive);
+    if (!alive.length && o173.state !== 'contained') { if (!t173.lost) { t173.lost = true; C.radio('Nobody left to carry the crate. Get out of there, Hammer-1. Base will send another team.', 'OVERWATCH', 'red'); } }
+    const mid = new V3(); alive.forEach((m) => mid.add(m.pos)); if (alive.length) mid.divideScalar(alive.length);
+    const toS = new V3(statue.position.x - mid.x, 0, statue.position.z - mid.z), dS = toS.length();
+    if (alive.length && dS > 1.7 && t173.box === 0) {
+      const go = seen ? 1 : 0, spd = (alive.length === 2 ? 2.1 : 0.9) * go;
+      if (!seen && !t173.saidEyes && alive.length) { t173.saidEyes = true; C.radio(pick(['Eyes on it! EYES ON IT!', 'We\'ve lost visual, we\'re holding!', 'Hammer-1, are you watching it?!']), alive[0].name.split(' ')[1].toUpperCase(), 'red'); }
+      if (seen) t173.saidEyes = false;
+      toS.divideScalar(dS); const side = new V3(toS.z, 0, -toS.x);
+      alive.forEach((m, i) => {
+        const want = mid.clone().addScaledVector(toS, spd * dt).addScaledVector(side, alive.length === 2 ? (i - 0.5) * 1.5 : 0);
+        m.pos.copy(want); m.pos.y = H(m.pos.x, m.pos.z);
+        m.g.rotation.y = Math.atan2(toS.x, toS.z); m.moving = lerp(m.moving, go, Math.min(1, dt * 5)); m.phase += dt * spd * 2.9; m.carry = 0;
+      });
+      if (seen && o173.step < 2 && dS < 30) o173.step = 2;
+    } else if (alive.length && t173.box >= 0 && dS <= 1.7) {
+      // boxing: lift the crate up and over, only while it's watched
+      if (t173.box === 0) { C.radio('In position. Lifting! Keep your eyes on it!', 'HALE', 'crew'); o173.step = 3; }
+      if (seen) t173.box = Math.min(1, t173.box + dt / 2.6);
+      alive.forEach((m) => { m.moving = lerp(m.moving, 0, Math.min(1, dt * 5)); m.carry = Math.sin(Math.min(1, t173.box * 1.25) * Math.PI) * 1 + (t173.box > 0.8 ? 0 : 0); });
+      if (t173.box >= 1) contain173();
+    }
+    // the crate rides between them (or drops where a bearer fell)
+    if (o173.state !== 'contained') {
+      if (alive.length) {
+        const lift = t173.box > 0 ? Math.sin(Math.min(1, t173.box * 1.25) * Math.PI / 2) * 2.4 : 0.15;
+        const cp = t173.box > 0.8 ? statue.position.clone().lerp(mid, 1 - (t173.box - 0.8) / 0.2) : t173.box > 0 ? mid.clone().lerp(statue.position, t173.box * 0.6) : mid;
+        crate.position.set(cp.x, H(cp.x, cp.z) + lift * (t173.box > 0.8 ? 1 - (t173.box - 0.8) / 0.2 : 1), cp.z); crate.rotation.y = alive[0].g.rotation.y;
+      }
+    }
+    poseBearers(dt);
+    if (o173.state !== 'contained') o173.step = Math.max(o173.step, 1);
+  };
+  function poseBearers(dt) {
+    for (const m of t173.bearers) {
+      if (!m.alive) { m.fall = Math.min(1, m.fall + dt * 3); m.g.rotation.x = -Math.PI / 2 * 0.96 * smooth(0, 1, m.fall); m.g.position.set(m.pos.x, m.pos.y + 0.18 * m.fall, m.pos.z); continue; }
+      m.g.position.set(m.pos.x, m.pos.y + Math.abs(Math.cos(m.phase)) * 0.04 * m.moving, m.pos.z); C.poseOperator(m, dt);
+    }
+  }
+  function blink() { t173.blinkT = 0.22; t173.eyes = 1; }
+  function contain173() {
+    o173.state = 'contained'; o173.step = 4; crate.position.copy(statue.position); crate.rotation.y = statue.rotation.y; say('s173drag', statue.position.clone(), 0.8, 1.3);
+    t173.bearers.forEach((m) => { m.carry = 0; m.moving = 0; });
+    C.radio('Box is down. Box is DOWN. Locks engaged. It\'s inside.', 'HALE', 'crew');
+    C.radio('SCP-173 contained. Recovery truck is on its way to them. Get back to the aircraft, Hammer-1.', 'OVERWATCH', '', 3);
+    C.contained(o173);
+  }
+  o173.footKey = (code) => { if (code === 'Space' && t173.blinkT <= 0) blink(); };
+  o173.canExit = () => true;
+  o173.onShot = (dir) => { const rel = statue.position.clone().add(new V3(0, 1, 0)).sub(camera.position), along = rel.dot(dir); if (along > 0 && rel.clone().addScaledVector(dir, -along).length() < 1.2) { say('s173rattle2', statue.position.clone(), 0.6, 1.4); if (rr() < 0.5) C.radio('Rounds bounce off it. It\'s concrete, Hammer-1!', 'HALE', 'red'); } };
+  o173.blocks = (x, z) => Math.hypot(x - statue.position.x, z - statue.position.z) < 0.55 || (crate.visible && Math.hypot(x - crate.position.x, z - crate.position.z) < 0.8);
+  o173.kit = () => [['SPACE', 'EYES', t173.blinkT > 0 ? 'BLINK' : `${Math.round(t173.eyes * 100)}%`, t173.eyes < 0.25], ['2', 'M4A1', C.ammoText()], ['3', '—', '']];
+  o173.target = () => ({ pos: statue.position, label: 'SCP-173' });
+  o173.hud = (g, W, Hh, d) => {
+    if (t173.blinkT > 0) { g.fillStyle = '#000'; g.fillRect(0, 0, W, Hh); return { prompt: '' }; }
+    // eyelids closing as the blink comes due
+    const k = smooth(0.3, 0, t173.eyes);
+    if (k > 0) { g.fillStyle = `rgba(0,0,0,${0.85 * k})`; g.fillRect(0, 0, W, Hh * 0.18 * k); g.fillRect(0, Hh * (1 - 0.18 * k), W, Hh * 0.18 * k); }
+    const seen = seen173();
+    const bw = 300 * d; g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(W / 2 - bw / 2, 64 * d, bw, 10 * d);
+    g.fillStyle = t173.eyes < 0.25 ? '#ff4a3d' : '#e8efe9'; g.fillRect(W / 2 - bw / 2, 64 * d, bw * t173.eyes, 10 * d);
+    g.font = `600 ${11 * d}px ${C.MONO}`; g.fillText(`EYES · BLINK IN ${(t173.eyes * 10).toFixed(1)} s · SPACE TO BLINK NOW`, W / 2, 90 * d);
+    const alive = t173.bearers.filter((m) => m.alive), close = alive.some((m) => hyp(m.pos, statue.position) < 9);
+    let prompt = o173.state === 'contained' ? 'CONTAINED · WALK BACK TO THE HELICOPTER' : !alive.length ? 'NO CRATE TEAM LEFT · GET BACK TO THE HELICOPTER' : seen ? (close ? 'DON\'T BLINK. THEY\'RE RIGHT NEXT TO IT' : 'EYES ON IT · THE TEAM IS MOVING') : 'LOOK AT IT. NOBODY IS WATCHING IT';
+    return { prompt, promptCol: seen ? '#fff' : '#ff6b5e', bar: t173.box > 0 && o173.state !== 'contained' ? t173.box : 0, header: ['SCP-173 · DO NOT LOOK AWAY', seen ? '#8dffa0' : '#ff4a3d'] };
+  };
+
+  // ═════════════════════════════ SCP-939 · the pump station ═════════════════════════════
+  const o939 = { id: '939', name: 'SCP-939', nick: 'With Many Voices', cls: 'Keter', site: S.S939, lzR: 110, state: 'loose', step: 0,
+    steps: ['Land in the pump-station clearing (it\'s tight)', 'Put the lure (1) in the cage: stand inside, hold F', 'Get clear and stay quiet. C to crouch', 'When it\'s inside the cage, drop the door: remote (3), click', 'Walk back to the helicopter'],
+    rule: 'Blind. It hunts by sound and calls out in the voices of people it has killed.' };
+  ops.push(o939);
+  const pump = new THREE.Group(); scene.add(pump);
+  const CAGE = at(S.S939, -18, 12), PUMPH = at(S.S939, 24, -6);
+  const cage = { door: null, doorY: 0, doorT: 0, down: false, reset: 0 };
+  (function buildPump() {
+    const c = S.S939;
+    const P = new THREE.Group(); P.position.copy(PUMPH); P.rotation.y = 0.3; pump.add(P);
+    const cTex = concreteTex.clone(); cTex.repeat.set(2, 1); cTex.needsUpdate = true; const wallM = new THREE.MeshStandardMaterial({ map: cTex, roughness: 0.92, color: 0xa29d92 });
+    box(9, 4.5, 7, wallM, P, 0, 2.25, 0); box(9.6, 0.4, 7.6, dark, P, 0, 4.6, 0); box(1.6, 2.6, 0.2, dark, P, -2, 1.3, 3.55);
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 6, 20), new THREE.MeshStandardMaterial({ color: 0x5d5a4c, roughness: 0.7, metalness: 0.5 })); tank.position.set(7.5, 3, -1); tank.castShadow = tank.receiveShadow = true; P.add(tank);
+    for (let i = 0; i < 3; i++) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 14, 10), steel); p.rotation.z = Math.PI / 2; p.position.set(-9, 0.5 + i * 0.7, -2 + i * 0.9); p.castShadow = true; P.add(p); }
+    beacon(P, -2, 3.4, 3.7);
+    // the trap: a steel-bar cage with a drop door facing the trees
+    const G = new THREE.Group(); G.position.copy(CAGE); G.rotation.y = -0.4; pump.add(G);
+    const bar = (x, z, h = 3.2) => box(0.07, h, 0.07, steel, G, x, h / 2, z);
+    for (let i = 0; i <= 10; i++) { const u = -2 + i * 0.4; bar(u, -2); bar(-2, u); bar(2, u); }
+    box(4.1, 0.15, 4.1, steel, G, 0, 3.25, 0); box(4.1, 0.08, 4.1, dark, G, 0, 0.04, 0);
+    box(0.25, 3.8, 0.3, hazard, G, -2.05, 1.9, 2.05); box(0.25, 3.8, 0.3, hazard, G, 2.05, 1.9, 2.05); box(4.4, 0.3, 0.3, hazard, G, 0, 3.8, 2.05);
+    const door = new THREE.Group(); G.add(door); for (let i = 0; i <= 10; i++) box(0.07, 3.2, 0.07, steel, door, -2 + i * 0.4, 1.6, 2.05); box(4, 0.12, 0.1, steel, door, 0, 0.06, 2.05); box(4, 0.12, 0.1, steel, door, 0, 3.15, 2.05);
+    door.position.y = 3.2; cage.door = door; cage.G = G;
+    board(['!SCP-939 · KETER', 'ACOUSTIC LURE TRAP', 'DO NOT RESPOND TO VOICES', 'YOU DO NOT KNOW WHO IS CALLING'], 1.8, 1.12, pump, c.x - 6, c.z + 26, Math.PI);
+    C.place('flood_lights', c.x - 10, c.z + 20, -0.6, 1, pump); C.place('portable_generator', c.x - 14, c.z + 22, 0.4, 1.8, pump);
+  })();
+  const beast = holder(C.models.g939.scene, 3.4, 'z', 0); const B939 = mixerFor(C.models.g939, beast); B939.play('Idle 1', 0);
+  const t939 = { st: 'roam', wp: null, alert: 0, quietT: 0, lastHeard: null, vocalAt: 20, lure: { placed: false, armT: 0, life: 0, pos: CAGE.clone() }, sniff: 0, shot: 0, lastPing: null, pingT: 0, voice: null };
+  function spot939() { const a = rr() * Math.PI * 2, r = 70 + rr() * 80; return at(S.S939, Math.cos(a) * r, Math.sin(a) * r); }
+  beast.position.copy(spot939());
+  function vocal939() {
+    const k = pick(['s939lure1', 's939lure2', 's939lure3', 's939lure4', 's939lure5', 's939lureb1', 's939lureb2', 's939lureb3', 's939lurec1', 's939lurec2']);
+    say(k, beast.position, 1.25);
+    t939.lastPing = beast.position.clone(); t939.pingT = 10;
+    if (foot.active && foot.op === o939) {
+      const d = Math.round(hyp(beast.position, foot.pos)), b = C.bearingOf(beast.position.x - foot.pos.x, beast.position.z - foot.pos.z), hdg = C.bearingOf(-Math.sin(foot.yaw), -Math.cos(foot.yaw)), rel = ((b - hdg + 540) % 360) - 180;
+      C.caption(`[ a voice calls out ${Math.abs(rel) < 30 ? 'ahead of you' : Math.abs(rel) > 150 ? 'behind you' : rel > 0 ? 'to your right' : 'to your left'}, about ${d} m ]`);
+      if (!t939.toldVoices) { t939.toldVoices = true; C.radio('That isn\'t one of ours. Nobody else is out there. Do NOT answer it.', 'HAMMER ACTUAL', 'red', 2.5); }
+    }
+  }
+  o939.footStart = () => {
+    o939.step = 1; t939.alert = 0; t939.st = 'roam'; if (hyp(beast.position, foot.pos) < 60) beast.position.copy(spot939());
+    t939.vocalAt = C.t() + 9;
+    C.radio('It\'s in those trees somewhere. Totally blind, hearing like nothing you\'ve met. Walk soft. C to crouch.', 'HAMMER ACTUAL');
+    C.radio('The cage is west of the pump house. Lure in the cage (1, hold F). Then get out, stay quiet, and drop the door on it from the remote (3).', 'OVERWATCH', '', 5);
+  };
+  o939.footEnd = () => { if (o939.state !== 'contained') { t939.st = 'roam'; t939.alert = 0; } };
+  o939.noise = () => {
+    if (!foot.active || foot.op !== o939) return 0;
+    const run = (key.ShiftLeft || key.ShiftRight) && !foot.crouch, mv = foot.moving > 0.3 ? (foot.crouch ? 0.12 : run ? 1 : 0.42) : 0;
+    return Math.max(mv, t939.shot);
+  };
+  function step939(dt) {
+    B939.mx.update(dt);
+    if (o939.state === 'contained') { B939.play(t939.sniff > 0 ? 'Attack 2' : 'Idle 2', 0.4); t939.sniff = Math.max(0, t939.sniff - dt); return; }
+    t939.shot = Math.max(0, t939.shot - dt * 1.5); t939.pingT = Math.max(0, t939.pingT - dt);
+    const here = foot.active && foot.op === o939;
+    const p = beast.position;
+    // hearing the player
+    let heard = 0;
+    if (here) { const d = Math.max(4, hyp(p, foot.pos)); heard = o939.noise() * 55 / d; if (heard > 0.3) { t939.lastHeard = foot.pos.clone(); t939.quietT = 0; } else t939.quietT += dt; }
+    t939.alert = clamp(t939.alert + (heard > 0.3 ? (heard - 0.3) * 0.9 : -0.12) * dt, 0, 1);
+    const nearRotor = here && heli.rotorRPM > 0.3 && hyp(foot.pos, heli.pos) < 14;
+    // the lure
+    const L = t939.lure;
+    if (L.placed && L.armT > 0) { L.armT -= dt; if (L.armT <= 0) { L.life = 70; C.radio('Lure is live.', 'OVERWATCH', 'crew'); say('s939lurec1', CAGE.clone(), 1.2, 0.95); L.voiceAt = C.t() + 6; } }
+    if (L.life > 0) { L.life -= dt; if (C.t() > L.voiceAt) { L.voiceAt = C.t() + 6 + rr() * 3; say(pick(['s939lurec1', 's939lurec2', 's939lureb1']), CAGE.clone(), 1.1, 0.95); } if (L.life <= 0) { L.placed = false; if (o939.step >= 3 && o939.state !== 'contained') { o939.step = 1; C.radio('Lure\'s dead. It didn\'t take it. Reset it in the cage.', 'OVERWATCH', 'red'); } } }
+    // decide
+    let goal = null, spd = 0;
+    if (here && t939.alert >= 1 && t939.st !== 'hunt') { t939.st = 'hunt'; say(pick(['s939alert1', 's939alert2']), p, 1.4); C.radio('It heard you. IT HEARD YOU. MOVE!', 'HAMMER ACTUAL', 'red'); }
+    if (t939.st === 'hunt') {
+      if (!here) t939.st = 'roam';
+      else if (t939.quietT > 4) { t939.st = 'investigate'; t939.alert = 0.6; }
+      goal = t939.lastHeard || foot.pos; spd = 8.5;
+      if (nearRotor && hyp(p, heli.pos) < 32) { t939.st = 'roam'; t939.alert = 0.2; t939.wp = spot939(); C.radio('It\'s backing off from the rotor noise. Stay by the aircraft.', 'CREW CHIEF', 'crew'); }
+      if (here && hyp(p, foot.pos) < 1.8) { B939.play('Attack 1', 0.1); say('s939attack', p, 1.4); C.startJumpscare('SCP-939 found Hammer-1', { root: beast, headH: 1.0, fwd: 1.55, yawOff: 0, sound: 's939attack', mixer: B939, anim: 'Attack 1' }); }
+    } else if (L.life > 0 && t939.st !== 'trapped') {
+      t939.st = 'lured'; goal = CAGE; spd = 3.4;
+      if (hyp(p, CAGE) < 1.3) { goal = null; t939.sniff += dt; if (t939.sniff > 12) { L.life = 0.01; t939.sniff = 0; t939.st = 'roam'; t939.wp = spot939(); C.radio('It\'s lost interest. It knows it\'s a recording.', 'OVERWATCH', 'red'); } }
+    } else if (t939.st === 'investigate') {
+      goal = t939.lastHeard; spd = 3.4; if (!goal || hyp(p, goal) < 2) { t939.st = 'roam'; t939.lastHeard = null; }
+    } else {
+      t939.st = 'roam'; if (!t939.wp || hyp(p, t939.wp) < 3) t939.wp = spot939(); goal = t939.wp; spd = 1.9;
+    }
+    if (goal) {
+      const to = new V3(goal.x - p.x, 0, goal.z - p.z), d = to.length();
+      if (d > 0.3) { to.divideScalar(d); p.addScaledVector(to, Math.min(d, spd * dt)); const want = Math.atan2(to.x, to.z); let dy = ((want - beast.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI; beast.rotation.y += dy * Math.min(1, dt * 6); }
+      B939.play(spd > 6 ? 'Run' : 'Walk', 0.3, spd > 6 ? 1.1 : spd / 2.2);
+    } else B939.play(t939.st === 'lured' ? 'Idle 2' : 'Idle 1', 0.4);
+    p.y = H(p.x, p.z);
+    // it calls out while it hunts the woods
+    if (here && t939.st !== 'hunt' && C.t() > t939.vocalAt) { vocal939(); t939.vocalAt = C.t() + 13 + rr() * 12; }
+    if (o939.step === 3 && t939.st === 'lured' && hyp(p, CAGE) < 1.4 && !t939.saidIn) { t939.saidIn = true; C.radio('It\'s in the cage. It\'s IN. Drop the door!', 'OVERWATCH', 'red'); o939.step = 3; }
+    // the door
+    if (cage.down) { cage.doorY = Math.max(0, cage.doorY - dt * 9); } else { cage.doorY = Math.min(3.2, cage.doorY + dt * 0.8); }
+    cage.door.position.y = cage.doorY;
+    if (cage.reset > 0) { cage.reset -= dt; if (cage.reset <= 0) { cage.down = false; } }
+  }
+  function dropDoor() {
+    if (cage.down || o939.state === 'contained') return;
+    if (!foot.active || hyp(foot.pos, CAGE) > 120) { C.radio('Out of range of the cage.', 'HAMMER-1', 'red'); return; }
+    cage.down = true; say('s173drag', CAGE.clone(), 1.2, 1.8); C.sfx('lever', 0.5, 0.6);
+    if (hyp(beast.position, CAGE) < 1.7) {
+      o939.state = 'contained'; o939.step = 4; t939.st = 'trapped'; t939.sniff = 3; say('s939attack', beast.position, 1.2);
+      C.radio('DOOR DOWN! It\'s throwing itself at the bars... the bars are holding. It\'s contained.', 'OVERWATCH', 'crew');
+      C.radio('SCP-939 contained. Amnestic gas going in. Back to the aircraft, Hammer-1. Quietly.', 'HAMMER ACTUAL', '', 4);
+      C.contained(o939);
+    } else {
+      cage.reset = 7; t939.lastHeard = CAGE.clone(); t939.st = 'investigate'; t939.alert = 0.7;
+      C.radio('It wasn\'t inside! Door\'s resetting. And it heard that.', 'OVERWATCH', 'red');
+    }
+  }
+  o939.footStep = (dt) => {
+    if (o939.state === 'contained') return;
+    const inCage = hyp(foot.pos, CAGE) < 1.9;
+    if (foot.slot === 1 && !t939.lure.placed && inCage) {
+      if (holdF(true, dt, 2)) { foot.hold = 0; t939.lure.placed = true; t939.lure.armT = 12; t939.saidIn = false; o939.step = 2; C.sfx('switch', 0.6); C.radio('Lure set. Twelve seconds. Get out of the cage and get quiet.', 'OVERWATCH', 'crew'); }
+    } else if (!key.KeyF) foot.hold = 0;
+    if (o939.step === 2 && t939.lure.life > 0) o939.step = 3;
+  };
+  o939.use = () => { if (foot.slot === 3) dropDoor(); };
+  o939.footKey = (code) => { if (code === 'KeyF' && foot.slot === 3) dropDoor(); };
+  o939.canExit = () => true;
+  o939.onShot = (dir) => {
+    t939.shot = 4;
+    const rel = beast.position.clone().add(new V3(0, 0.8, 0)).sub(camera.position), along = rel.dot(dir);
+    if (along > 0 && along < 300 && rel.clone().addScaledVector(dir, -along).length() < 1.3) { t939.alert = 1; t939.lastHeard = foot.pos.clone(); say('s939alert2', beast.position, 1.4, 1.1); C.radio('You only made it angry!', 'HAMMER ACTUAL', 'red'); }
+  };
+  o939.blocks = (x, z) => Math.hypot(x - PUMPH.x, z - PUMPH.z) < 5.5;
+  o939.kit = () => [['1', 'LURE', t939.lure.placed ? (t939.lure.armT > 0 ? `ARMING ${Math.ceil(t939.lure.armT)}` : t939.lure.life > 0 ? 'LIVE' : 'SET') : 'READY'], ['2', 'M4A1', C.ammoText()], ['3', 'CAGE REMOTE', cage.down ? (o939.state === 'contained' ? 'LOCKED' : 'RESETTING') : 'CLICK: DROP']];
+  o939.target = () => ({ pos: CAGE, label: 'CAGE' });
+  o939.hud = (g, W, Hh, d) => {
+    const n = o939.noise(), bw = 220 * d, x = W / 2 - bw / 2;
+    g.font = `600 ${11 * d}px ${C.MONO}`; g.fillStyle = '#cfe0d3'; g.fillText(foot.crouch ? 'CROUCHED · QUIET' : 'NOISE', W / 2, 74 * d);
+    g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(x, 80 * d, bw, 8 * d); g.fillStyle = n > 0.6 ? '#ff4a3d' : n > 0.2 ? '#ffb347' : '#8dffa0'; g.fillRect(x, 80 * d, bw * clamp(n, 0, 1), 8 * d);
+    const here = foot.active && foot.op === o939;
+    if (here && t939.alert > 0.05) { g.fillStyle = '#ff6b5e'; g.fillText(t939.st === 'hunt' ? 'IT IS COMING' : `IT\'S LISTENING ${Math.round(t939.alert * 100)}%`, W / 2, 104 * d); }
+    const inCage = hyp(foot.pos, CAGE) < 1.9;
+    let prompt = '';
+    if (o939.state === 'contained') prompt = 'CONTAINED · WALK BACK TO THE HELICOPTER';
+    else if (t939.st === 'hunt') prompt = 'GET TO THE HELICOPTER. THE ROTOR SCARES IT OFF';
+    else if (!t939.lure.placed) prompt = inCage ? (foot.slot === 1 ? 'HOLD F · SET THE LURE' : 'PRESS 1 · TAKE THE LURE') : 'GO TO THE CAGE WITH THE LURE';
+    else if (t939.lure.armT > 0 || (t939.lure.life > 0 && hyp(foot.pos, CAGE) < 14)) prompt = 'GET OUT OF THE CAGE · STAY QUIET (C)';
+    else if (t939.lure.life > 0) prompt = hyp(beast.position, CAGE) < 1.4 ? (foot.slot === 3 ? 'IT\'S INSIDE · CLICK TO DROP THE DOOR' : 'IT\'S INSIDE · PRESS 3, THEN CLICK') : 'WAIT. LET IT COME TO THE LURE';
+    return { prompt, bar: foot.hold > 0 && !t939.lure.placed ? foot.hold : 0, header: ['SCP-939 · STAY QUIET', t939.st === 'hunt' ? '#ff4a3d' : '#8dffa0'] };
+  };
+
+  // ═════════════════════════════ SCP-106 · Annex C ═════════════════════════════
+  const o106 = { id: '106', name: 'SCP-106', nick: 'The Old Man', cls: 'Keter', site: S.S106, lzR: 260, state: 'loose', step: 0,
+    steps: ['Land at Annex C, by the field containment chamber', 'Start the generator (hold F)', 'Arm the lure on the chamber console (hold F)', 'Wait until it walks into the chamber', 'Pull the seal lever (hold F)', 'Walk back to the helicopter'],
+    rule: 'Walks through solid matter. Anything it touches rots. Bullets only drive it under for a while.' };
+  ops.push(o106);
+  const annex = new THREE.Group(); scene.add(annex);
+  const CH = at(S.S106, 0, -18), GEN = at(S.S106, -14, -8), CON = at(S.S106, 3.5, -12.5), LEV = at(S.S106, 12, -14);
+  const t106 = { st: 'under', T: 6, pos: new V3(), hits: 0, gen: false, lure: false, seal: 0, door: null, doorX: 0, puddle: null, trail: [], trailI: 0, lastDrop: new V3(), far: 0, sinceTp: 0, breath: null, lights: [] };
+  (function buildAnnex() {
+    const c = S.S106;
+    const G = new THREE.Group(); G.position.copy(CH); annex.add(G);
+    // the chamber: a steel box ringed with magnetic coils, door on the +Z side
+    box(3.6, 0.2, 3.6, dark, G, 0, 0.1, 0); box(3.6, 0.2, 3.6, steel, G, 0, 3.5, 0);
+    box(0.2, 3.4, 3.6, steel, G, -1.7, 1.8, 0); box(0.2, 3.4, 3.6, steel, G, 1.7, 1.8, 0); box(3.6, 3.4, 0.2, steel, G, 0, 1.8, -1.7);
+    for (const y of [0.7, 1.8, 2.9]) { const r = new THREE.Mesh(new THREE.TorusGeometry(2.75, 0.12, 8, 32), new THREE.MeshStandardMaterial({ color: 0xb06a2c, roughness: 0.35, metalness: 0.9 })); r.rotation.x = Math.PI / 2; r.position.y = y; r.castShadow = true; G.add(r); }
+    const door = box(1.75, 3.2, 0.15, dark, G, 0.875, 1.7, 1.75); t106.door = door; t106.doorX = 2.6; door.position.x = 2.6;
+    box(0.15, 3.4, 0.4, hazard, G, -1.8, 1.8, 1.8); box(0.15, 3.4, 0.4, hazard, G, 1.8, 1.8, 1.8);
+    const lab = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1), new THREE.MeshStandardMaterial({ map: C.noticeTex(['SCP-106 · KETER', '!FIELD CONTAINMENT UNIT', 'MAGNETIC SEAL · LURE ARRAY', 'NO ORGANIC MATERIAL INSIDE']), roughness: 0.7 }));
+    lab.position.set(-1.82, 2.4, 0); lab.rotation.y = -Math.PI / 2; G.add(lab);
+    // console, lever, generator and the cable runs between them
+    const K = new THREE.Group(); K.position.copy(CON); annex.add(K); box(0.9, 1.1, 0.6, dark, K, 0, 0.55, 0);
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.4), new THREE.MeshBasicMaterial({ color: 0x0d2a14 })); scr.position.set(0, 1.0, 0.31); scr.rotation.x = -0.3; K.add(scr); t106.screen = scr;
+    const Lv = new THREE.Group(); Lv.position.copy(LEV); annex.add(Lv); box(0.5, 1.2, 0.5, hazard, Lv, 0, 0.6, 0);
+    const arm = box(0.08, 0.9, 0.08, steel, Lv, 0, 1.4, 0); arm.rotation.z = 0.6; t106.arm = arm;
+    C.place('portable_generator', GEN.x, GEN.z, 0.7, 2.2, annex);
+    const cable = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.8 });
+    for (const [a, b] of [[GEN, CON], [CON, CH], [LEV, CH]]) { const len = hyp(a, b), m = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, len, 6), cable); m.position.set((a.x + b.x) / 2, (a.y + b.y) / 2 + 0.05, (a.z + b.z) / 2); m.rotation.z = Math.PI / 2; m.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x); annex.add(m); }
+    for (const [x, z, y] of [[-10, 2, 2.6], [10, 0, -2.6]]) C.place('flood_lights', c.x + x, c.z + z, y, 1, annex);
+    for (let i = 0; i < 5; i++) C.place('concrete_road_barrier_02', c.x - 16 + i * 7, c.z + 14, 0, 1.5, annex);
+    board(['!ANNEX C · SCP-106 BREACH', 'DO NOT LET IT TOUCH YOU', 'LURE ACTIVATION: CONSOLE', 'SEAL: LEVER, ONLY WHEN INSIDE'], 2.2, 1.35, annex, c.x - 6, c.z + 10, Math.PI);
+    t106.lights = [beacon(G, -1.9, 3.8, 1.9), beacon(G, 1.9, 3.8, 1.9)];
+    // where it has already been: stains across the clearing
+    for (let i = 0; i < 9; i++) { const s = stain(0.8 + rr() * 1.6), p = at(c, (rr() - 0.5) * 50, (rr() - 0.5) * 40, 0.06); s.position.copy(p); }
+  })();
+  const oldman = holder(C.models.g106.scene, 1.95, 'y', 0); const M106 = mixerFor(C.models.g106, oldman); M106.play('Idle', 0); oldman.visible = false;
+  t106.puddle = stain(0.01); t106.puddle.visible = false;
+  for (let i = 0; i < 26; i++) { const s = stain(0.5 + rr() * 0.4); s.visible = false; t106.trail.push(s); }
+  function rise106(p) { t106.st = 'rising'; t106.T = 2.6; t106.pos.copy(p); t106.pos.y = H(p.x, p.z); oldman.visible = true; t106.puddle.visible = true; t106.puddle.position.set(p.x, t106.pos.y + 0.07, p.z); say('s106decay', t106.pos.clone(), 1.2); if (rr() < 0.6) say('s106laugh', t106.pos.clone(), 1.0); }
+  function sink106(under = 3) { t106.st = 'sinking'; t106.T = 2; t106.underT = under; say('s106decay1', t106.pos.clone(), 1); }
+  function behindPlayer(r) { const back = new V3(Math.sin(foot.yaw), 0, Math.cos(foot.yaw)), a = (rr() - 0.5) * 1.4; back.applyAxisAngle(new V3(0, 1, 0), a); return foot.pos.clone().addScaledVector(back, r); }
+  o106.footStart = () => {
+    o106.step = Math.max(1, t106.gen ? (t106.lure ? 3 : 2) : 1); t106.hits = 0;
+    if (t106.st === 'under' || !oldman.visible) { t106.st = 'under'; t106.T = 7; }
+    C.radio('Annex C. The chamber is powered down. Generator first, then the lure on the console, then the seal lever once it\'s inside.', 'OVERWATCH');
+    C.radio('It will come for you. Keep moving. Don\'t let it touch you. Rounds will drive it under for a bit.', 'HAMMER ACTUAL', '', 5);
+  };
+  o106.footEnd = () => { if (o106.state !== 'contained' && !t106.lure) { oldman.visible = false; t106.st = 'under'; t106.T = 6; t106.puddle.visible = false; } };
+  function step106(dt) {
+    if (o106.state === 'contained') { t106.door.position.x = lerp(t106.door.position.x, 0.875, Math.min(1, dt * 3)); return; }
+    M106.mx.update(dt);
+    const here = foot.active && foot.op === o106;
+    const p = t106.pos;
+    t106.T -= dt; t106.sinceTp += dt;
+    if (t106.st === 'under') {
+      if (t106.lure && t106.T <= 0) rise106(CH.clone().add(new V3(rr() * 4 - 2, 0, 9)));
+      else if (here && t106.T <= 0) { const q = behindPlayer(10 + rr() * 5); t106.puddle.visible = true; t106.puddle.position.set(q.x, H(q.x, q.z) + 0.07, q.z); t106.puddle.scale.setScalar(0.2); t106.st = 'omen'; t106.T = 2; t106.omen = q; say('s106corr1', q, 0.9); }
+    } else if (t106.st === 'omen') {
+      t106.puddle.scale.setScalar(lerp(0.2, 1.6, 1 - t106.T / 2)); if (t106.T <= 0) rise106(t106.omen);
+    } else if (t106.st === 'rising') {
+      const k = 1 - t106.T / 2.6; oldman.position.set(p.x, p.y - 2.1 * (1 - smooth(0, 1, k)), p.z); M106.play('Idle', 0.3);
+      t106.puddle.scale.setScalar(1.6);
+      if (here) oldman.rotation.y = Math.atan2(foot.pos.x - p.x, foot.pos.z - p.z);
+      if (t106.T <= 0) { t106.st = t106.lure ? 'lured' : 'stalk'; t106.sinceTp = 0; t106.far = 0; }
+    } else if (t106.st === 'sinking') {
+      const k = 1 - t106.T / 2; oldman.position.set(p.x, p.y - 2.1 * smooth(0, 1, k), p.z);
+      if (t106.T <= 0) { oldman.visible = false; t106.puddle.visible = false; t106.st = 'under'; t106.T = t106.underT; }
+    } else if (t106.st === 'stalk' || t106.st === 'lured') {
+      let goal = t106.st === 'lured' ? CH : here ? foot.pos : null;
+      if (t106.st === 'stalk' && !here) { sink106(6); goal = null; }
+      if (goal) {
+        const to = new V3(goal.x - p.x, 0, goal.z - p.z), d = to.length();
+        const spd = t106.st === 'lured' ? 2.0 : 1.65;
+        if (t106.st === 'lured' && d > 25) { sink106(2); return; }          // far off: it takes the short way, through its own dimension
+        if (d > (t106.st === 'lured' ? 0.15 : 0.6)) { to.divideScalar(d); p.addScaledVector(to, Math.min(d, spd * dt)); oldman.rotation.y = Math.atan2(to.x, to.z); M106.play('Walk', 0.3, spd / 1.2); }
+        else { M106.play('Idle', 0.4); if (t106.st === 'lured') oldman.rotation.y = 0; }
+        p.y = H(p.x, p.z); oldman.position.copy(p);
+        if (t106.st === 'lured' && d < 0.5 && o106.step < 4) { o106.step = 4; C.radio('It\'s inside the chamber. PULL THE SEAL!', 'OVERWATCH', 'red'); }
+        if (t106.st === 'lured' && d > 0.8 && o106.step === 4) o106.step = 3;
+        // the trail
+        if (p.distanceTo(t106.lastDrop) > 1.3) { const s = t106.trail[t106.trailI++ % t106.trail.length]; s.visible = true; s.position.set(p.x, p.y + 0.06, p.z); t106.lastDrop.copy(p); if (rr() < 0.25) say(pick(['s106corr1', 's106corr2']), p.clone(), 0.5); }
+        // touch
+        if (here && hyp(p, foot.pos) < 1.1 && C.scareT() < 0) { M106.play('Idle', 0.1); C.startJumpscare('SCP-106 took Hammer-1 into its pocket dimension', { root: oldman, headH: 1.72, yawOff: 0, sound: 's106laugh', rot: true }); }
+        // it doesn't like being kept at arm's length: it goes under and comes up behind you
+        if (t106.st === 'stalk') { const dd = hyp(p, foot.pos); t106.far = dd > 30 ? t106.far + dt : 0; if (t106.far > 5 || t106.sinceTp > 30) sink106(2.5); }
+      }
+    }
+    // breathing when it's close
+    if (here && oldman.visible && C.now() > (t106.breathAt || 0) && hyp(p, foot.pos) < 25) { say('s106breath', p.clone(), 0.9); t106.breathAt = C.now() + 3.2; }
+    // the door: open until sealed; the lights spin while the lure runs
+    t106.door.position.x = lerp(t106.door.position.x, 2.6, Math.min(1, dt * 2));
+    t106.lights.forEach((l, i) => { l.visible = t106.lure && ((C.t() * 2 + i * 0.5) % 1) < 0.5; });
+    t106.screen.material.color.setHex(t106.lure ? 0x2aff6a : t106.gen ? 0x1a5a2a : 0x0d1a10);
+  }
+  o106.footStep = (dt) => {
+    if (o106.state === 'contained') return;
+    const nG = hyp(foot.pos, GEN) < 2.6, nC = hyp(foot.pos, CON) < 2.2, nL = hyp(foot.pos, LEV) < 2.2;
+    if (!t106.gen && nG) { if (holdF(true, dt, 3)) { foot.hold = 0; t106.gen = true; o106.step = 2; C.sfx('lever', 0.7, 0.7); C.radio('Generator\'s running. Chamber has power. Console next.', 'OVERWATCH', 'crew'); } }
+    else if (t106.gen && !t106.lure && nC) { if (holdF(true, dt, 2.5)) { foot.hold = 0; t106.lure = true; o106.step = 3; C.sfx('switch', 0.8); C.radio('Lure array live. It\'ll hear it from anywhere. Get clear of the chamber door.', 'OVERWATCH', 'crew'); if (t106.st === 'stalk') t106.st = 'lured'; } }
+    else if (t106.lure && nL) {
+      if (key.KeyF) {
+        if (hyp(t106.pos, CH) > 0.8 || t106.st !== 'lured') { if (!t106.toldWait) { t106.toldWait = true; C.radio('Not yet! It isn\'t inside. Seal it now and it walks straight through the door later.', 'OVERWATCH', 'red'); } }
+        else if (holdF(true, dt, 2)) { foot.hold = 0; seal106(); }
+      } else { foot.hold = 0; t106.toldWait = false; }
+    } else if (!key.KeyF) foot.hold = 0;
+    t106.arm.rotation.z = lerp(0.6, -0.6, o106.state === 'contained' ? 1 : (nL && t106.lure ? foot.hold || 0 : 0));
+  };
+  function seal106() {
+    o106.state = 'contained'; o106.step = 5; t106.st = 'sealed'; C.sfx('lever', 1, 0.5); say('s106laugh', CH.clone(), 0.8, 0.8);
+    setTimeout(() => { oldman.visible = false; }, 1600);
+    C.radio('SEAL ENGAGED. Magnetic field up. It\'s pacing in there... it can\'t get through. SCP-106 is contained.', 'OVERWATCH', 'crew');
+    C.radio('Nice work, Hammer-1. Back to the bird.', 'HAMMER ACTUAL', '', 4);
+    C.contained(o106);
+  }
+  o106.canExit = () => true;
+  o106.onShot = (dir) => {
+    if (!oldman.visible || (t106.st !== 'stalk' && t106.st !== 'lured')) return;
+    const rel = t106.pos.clone().add(new V3(0, 1.1, 0)).sub(camera.position), along = rel.dot(dir);
+    if (along > 0 && along < 250 && rel.clone().addScaledVector(dir, -along).length() < 0.9) {
+      t106.hits++; if (t106.st === 'stalk' && t106.hits >= 10) { t106.hits = 0; sink106(12); say('s106laugh', t106.pos.clone(), 1); C.radio('It went under! Twelve seconds, maybe. GO!', 'HAMMER ACTUAL', 'red'); }
+    }
+  };
+  o106.blocks = (x, z) => Math.hypot(x - CH.x, z - CH.z) < 2.3 && z < CH.z + 1.6;
+  o106.kit = () => [['1', 'TASKS', `${[t106.gen, t106.lure, o106.state === 'contained'].filter(Boolean).length}/3`], ['2', 'M4A1', C.ammoText()], ['3', '—', '']];
+  o106.target = () => (!t106.gen ? { pos: GEN, label: 'GENERATOR' } : !t106.lure ? { pos: CON, label: 'CONSOLE' } : o106.state !== 'contained' ? { pos: LEV, label: 'SEAL LEVER' } : { pos: CH, label: 'CHAMBER' });
+  o106.hud = (g, W, Hh, d) => {
+    const near = oldman.visible ? hyp(t106.pos, foot.pos) : 99;
+    if (near < 12) { const k = 1 - near / 12, vg = g.createRadialGradient(W / 2, Hh / 2, Math.min(W, Hh) * 0.2, W / 2, Hh / 2, Math.max(W, Hh) * 0.7); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, `rgba(10,14,4,${0.9 * k})`); g.fillStyle = vg; g.fillRect(0, 0, W, Hh); }
+    const nG = hyp(foot.pos, GEN) < 2.6, nC = hyp(foot.pos, CON) < 2.2, nL = hyp(foot.pos, LEV) < 2.2;
+    let prompt = '';
+    if (o106.state === 'contained') prompt = 'CONTAINED · WALK BACK TO THE HELICOPTER';
+    else if (t106.st === 'omen') prompt = 'SOMETHING IS COMING UP THROUGH THE GROUND';
+    else if (!t106.gen) prompt = nG ? 'HOLD F · START THE GENERATOR' : 'GET TO THE GENERATOR';
+    else if (!t106.lure) prompt = nC ? 'HOLD F · ARM THE LURE' : 'GET TO THE CHAMBER CONSOLE';
+    else prompt = t106.st === 'lured' && hyp(t106.pos, CH) < 0.8 ? (nL ? 'HOLD F · SEAL IT IN' : 'IT\'S INSIDE · GET TO THE SEAL LEVER') : 'WAIT AT THE LEVER UNTIL IT\'S INSIDE';
+    g.font = `600 ${11 * d}px ${C.MONO}`; g.fillStyle = near < 8 ? '#ff4a3d' : '#cfe0d3';
+    if (oldman.visible && t106.st !== 'sinking') g.fillText(`SCP-106 · ${Math.round(near)} m`, W / 2, 74 * d);
+    return { prompt, bar: foot.hold > 0 ? foot.hold : 0, header: ['SCP-106 · DON\'T LET IT TOUCH YOU', near < 8 ? '#ff4a3d' : '#8dffa0'] };
+  };
+
+  // ═════════════════════════════ SCP-682 · the acid tank ═════════════════════════════
+  const o682 = { id: '682', name: 'SCP-682', nick: 'Hard-to-Destroy Reptile', cls: 'Keter', site: S.BASIN, lzR: 0, state: 'loose', step: 0, air: true,
+    steps: ['It wakes when you fly within 900 m of its lair (or soon on its own)', 'Get it chasing you: 100–450 ft above the ground, within 500 m', 'Lead it to the acid tank west of the road', 'Hover over the tank until it climbs in', 'It must not reach the forward base'],
+    rule: 'Can\'t be killed. Hates all life. Acid only slows it down. Keep out of its reach.' };
+  ops.push(o682);
+  const tankG = new THREE.Group(); scene.add(tankG);
+  const TANK_R = 21;
+  const acidU = { t: C.uTime, k: { value: 0 } };
+  let lid = null; const steam = [];
+  (function buildTank() {
+    const c = S.BASIN;
+    const wall = new THREE.Mesh(new THREE.CylinderGeometry(TANK_R + 0.6, TANK_R + 0.6, 2.6, 64, 1, true), concrete); wall.material = concrete.clone(); wall.material.side = THREE.DoubleSide;
+    wall.position.set(c.x, c.y + 0.4, c.z); wall.castShadow = wall.receiveShadow = true; tankG.add(wall);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(TANK_R + 0.6, 0.45, 8, 64), concrete); rim.rotation.x = Math.PI / 2; rim.position.set(c.x, c.y + 1.7, c.z); tankG.add(rim);
+    const acid = new THREE.Mesh(new THREE.CircleGeometry(TANK_R + 0.5, 64), new THREE.MeshStandardMaterial({ color: 0x6f9a12, emissive: 0x2c5a04, emissiveIntensity: 0.6, roughness: 0.15, metalness: 0.1 }));
+    acid.material.onBeforeCompile = (sh) => { sh.uniforms.uT = C.uTime; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uT;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      { vec2 q = vNormal.xy; float b = sin(gl_FragCoord.x*0.05 + uT*1.7)*sin(gl_FragCoord.y*0.047 - uT*1.3); totalEmissiveRadiance *= 0.8 + 0.4*b; }`); };
+    acid.rotation.x = -Math.PI / 2; acid.position.set(c.x, c.y + 1.0, c.z); tankG.add(acid);
+    lid = new THREE.Mesh(new THREE.CylinderGeometry(TANK_R + 0.4, TANK_R + 0.4, 0.4, 48), steel); lid.position.set(c.x + TANK_R * 2.4, c.y + 1.9, c.z); lid.castShadow = true; tankG.add(lid);
+    const hz = new THREE.Mesh(new THREE.CylinderGeometry(TANK_R + 0.62, TANK_R + 0.62, 0.5, 64, 1, true), hazard); hz.material = hazard.clone(); hz.material.map = hazTex.clone(); hz.material.map.repeat.set(30, 1); hz.material.map.needsUpdate = true; hz.material.side = THREE.DoubleSide; hz.position.set(c.x, c.y + 1.2, c.z); tankG.add(hz);
+    const hm = C.fitModel(C.models.gHaz.scene.clone(true), 1.8);
+    [[30, 8, -1.8], [27, -12, -1.2], [-29, 6, 1.6]].forEach(([x, z, r]) => { const h = hm.clone(); h.position.set(c.x + x, H(c.x + x, c.z + z), c.z + z); h.rotation.y = r; tankG.add(h); });
+    for (const [x, z, y] of [[32, 0, -1.5], [-30, -10, 1.3]]) C.place('flood_lights', c.x + x, c.z + z, y, 1, tankG);
+    for (let i = 0; i < 6; i++) C.place('Barrel_01', c.x + 34 + (i % 3) * 0.8, c.z - 6 + Math.floor(i / 3) * 0.8, rr() * 6, 1.05, tankG);
+    board(['!SCP-682 · ACID CONTAINMENT', 'HYDROCHLORIC ACID · 40 m³', 'DO NOT APPROACH THE RIM', 'LID CREW STAND BY'], 2.4, 1.5, tankG, c.x + 30, c.z + 14, -1.9);
+    const sm = new THREE.SpriteMaterial({ map: C.glowTex, color: 0xd6e6c0, transparent: true, depthWrite: false, opacity: 0.18 });
+    for (let i = 0; i < 22; i++) { const s = new THREE.Sprite(sm.clone()); s.userData = { a: rr() * 6.28, r: rr() * TANK_R * 0.9, t: rr() }; tankG.add(s); steam.push(s); }
+  })();
+  // the reptile: a static mesh, so the gait is in the vertex shader (legs trot, spine snakes, tail lashes)
+  const lizard = holder(C.models.g682.scene, 18, 'x', Math.PI / 2);
+  const U682 = { walk: { value: 0 }, amp: { value: 0 }, t: C.uTime };
+  lizard.traverse((o) => {
+    if (!o.isMesh) return;
+    o.material = o.material.clone(); o.material.roughness = 0.75; o.material.envMapIntensity = 0.5;
+    const pb = o.geometry.boundingBox || (o.geometry.computeBoundingBox(), o.geometry.boundingBox);
+    const mn = pb.min, mx = pb.max, cx = (mn.x + mx.x) / 2, cy = (mn.y + mx.y) / 2, lh = (mx.x - mn.x) / 2, zh = mx.z - mn.z, L = mx.x - mn.x;
+    o.material.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, { uWalk: U682.walk, uAmp: U682.amp, uT: U682.t });
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWalk, uAmp, uT;').replace('#include <begin_vertex>', `#include <begin_vertex>
+        { vec3 p = position;
+          float hgt = (p.z - ${mn.z.toFixed(3)}) / ${zh.toFixed(3)};
+          float lx = (p.x - ${cx.toFixed(3)}) / ${lh.toFixed(3)};          // -1 head .. +1 tail
+          float side = sign(p.y - ${cy.toFixed(3)});
+          float legW = (1.0 - smoothstep(0.04, 0.45, hgt)) * (1.0 - smoothstep(0.55, 0.8, abs(lx)));
+          float ph = uWalk + (lx < 0.0 ? 0.0 : 3.14159) + (side > 0.0 ? 0.0 : 3.14159);
+          transformed.x += sin(ph) * ${(L * 0.07).toFixed(3)} * legW * uAmp;
+          transformed.z += max(0.0, cos(ph)) * ${(zh * 0.16).toFixed(3)} * legW * uAmp;
+          float tail = smoothstep(0.25, 1.0, lx);
+          transformed.y += sin(lx * 3.2 - uWalk) * ${(L * 0.018).toFixed(3)} * uAmp + tail * tail * sin(uT * 1.6 + lx * 4.0) * ${(L * 0.05).toFixed(3)};
+          transformed.z += (1.0 - smoothstep(-1.0, -0.6, lx)) * sin(uT * 2.3) * ${(zh * 0.04).toFixed(3)};
+        }`);
+    };
+    o.material.customProgramCacheKey = () => 'scp682-gait';
+  });
+  const LAIR = S.S682.clone(); LAIR.y = H(LAIR.x, LAIR.z); lizard.position.copy(LAIR);
+  const t682 = { st: 'dormant', spd: 0, roarAt: 30, lostT: 0, last: null, leap: 0, sink: 0, warned: {} };
+  function roar() { const h = say('s682roar', lizard.position, 2.2, 0.9 + rr() * 0.15); if (h) { try { h.s.stop(C.ctxTime() + 4.5); } catch (e) { /* offline ctx */ } } const d = camera.position.distanceTo(lizard.position); C.addShake(clamp(1 - d / 400, 0, 1) * 0.6); }
+  function step682(dt) {
+    const p = lizard.position, st = t682.st;
+    U682.walk.value += dt * t682.spd * 0.55; U682.amp.value = lerp(U682.amp.value, clamp(t682.spd / 6, 0, 1), Math.min(1, dt * 3));
+    steam.forEach((s) => { s.userData.t += dt * 0.25; const k = s.userData.t % 1, c = S.BASIN; s.position.set(c.x + Math.cos(s.userData.a) * s.userData.r, c.y + 1.2 + k * 7, c.z + Math.sin(s.userData.a) * s.userData.r); s.scale.setScalar(3 + k * 7); s.material.opacity = (1 - k) * (0.12 + (st === 'trapped' ? 0.3 : 0)); });
+    if (o682.state === 'contained') { lid.position.lerp(new V3(S.BASIN.x, S.BASIN.y + 1.9, S.BASIN.z), Math.min(1, dt * 0.5)); return; }
+    const hd = hyp(heli.pos, p), agl = heli.pos.y - H(heli.pos.x, heli.pos.z), dFob = hyp(p, S.FOB);
+    if (st === 'dormant') {
+      if (hd < 900 || C.t() > 900) { t682.st = 'roam'; roar(); C.radio(hd < 900 ? 'Movement in the lair. SCP-682 is up. It\'s seen you.' : 'Overwatch to all units: SCP-682 is moving. Heading for the forward base.', 'OVERWATCH', 'red'); o682.step = 1; }
+      return;
+    }
+    if (C.t() > t682.roarAt) { roar(); t682.roarAt = C.t() + 16 + rr() * 14; }
+    let goal = null, want = 0;
+    const canSee = hd < 520 && agl < 150 && !heli.crashed && !foot.active;
+    if (st === 'trapped') {
+      t682.sink += dt; p.y = lerp(p.y, S.BASIN.y + 1 - 3.2, Math.min(1, dt * 0.6)); t682.spd = 0.5;
+      if (t682.sink > 9) { o682.state = 'contained'; o682.step = 4; C.radio('Lid\'s on. It\'s down in the acid, regenerating slower than it dissolves. SCP-682 is contained.', 'OVERWATCH', 'crew'); C.radio('That\'s the big one. Outstanding flying, HAMMER 2.', 'HAMMER ACTUAL', '', 4); C.contained(o682); }
+      lizard.position.copy(p); return;
+    }
+    if (canSee) { if (st !== 'chase') { t682.st = 'chase'; o682.step = Math.max(o682.step, 2); C.radio('It\'s locked onto us. It\'s following the aircraft. Lead it to the tank!', 'HAMMER ACTUAL', 'red'); } t682.lostT = 0; t682.last = heli.pos.clone(); }
+    else if (st === 'chase') { t682.lostT += dt; if (agl >= 150 && !t682.warned.high) { t682.warned.high = true; C.radio('Too high, it\'s lost sight of us. Come down below four-fifty feet.', 'CREW CHIEF', 'crew'); } if (t682.lostT > 12) { t682.st = 'roam'; t682.warned.high = false; C.radio('It\'s lost us. It\'s going back toward the base.', 'OVERWATCH', 'red'); } }
+    if (t682.st === 'chase') { goal = t682.last; want = hd < 30 ? 6 : 20; }
+    else { goal = S.FOB; want = 3.0; }
+    if (goal) {
+      const to = new V3(goal.x - p.x, 0, goal.z - p.z), d = to.length();
+      t682.spd = lerp(t682.spd, d > 6 ? want : 0, Math.min(1, dt * 0.8));
+      if (d > 1) { to.divideScalar(d); p.addScaledVector(to, Math.min(d, t682.spd * dt)); const yaw = Math.atan2(to.x, to.z); let dy = ((yaw - lizard.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI; lizard.rotation.y += dy * Math.min(1, dt * 1.6); }
+    }
+    p.y = H(p.x, p.z) + (hyp(p, S.BASIN) < TANK_R + 1 ? 1.0 : 0);
+    // the strike: it rears up and takes the tail off anything low enough
+    if (t682.leap > 0) { t682.leap -= dt; lizard.rotation.x = -0.45 * Math.sin((1 - t682.leap / 1.2) * Math.PI); p.y += 7 * Math.sin((1 - t682.leap / 1.2) * Math.PI); }
+    else { lizard.rotation.x = 0; if (!heli.crashed && !foot.active && hd < 24 && agl < 28) { t682.leap = 1.2; roar(); C.crashOut('SCP-682 reared up and tore the tail off!'); } }
+    lizard.position.copy(p);
+    // into the acid
+    if (hyp(p, S.BASIN) < TANK_R - 4) { t682.st = 'trapped'; t682.sink = 0; o682.step = 3; roar(); C.radio('IT\'S IN THE ACID! Lid crew, GO GO GO!', 'OVERWATCH', 'red'); }
+    if (t682.st === 'chase' && hyp(p, S.BASIN) < 300) o682.step = 3;
+    // the base
+    if (dFob < 1300 && !t682.warned.f1) { t682.warned.f1 = true; C.radio('SCP-682 is 1.3 kilometres from the forward base. Somebody draw it off!', 'OVERWATCH', 'red'); }
+    if (dFob < 500 && !t682.warned.f2) { t682.warned.f2 = true; C.radio('It\'s at the wire in a minute. HAMMER 2, get its attention NOW!', 'OVERWATCH', 'red'); }
+    if (dFob < 150) C.endMission(false, 'SCP-682 overran the forward base');
+  }
+  o682.target = () => (t682.st === 'dormant' ? { pos: LAIR, label: 'SCP-682 LAIR' } : t682.st === 'chase' ? { pos: S.BASIN, label: 'ACID TANK' } : { pos: lizard.position, label: 'SCP-682' });
+  o682.heliWarn = (warn) => {
+    if (t682.st === 'dormant' || o682.state === 'contained') return;
+    const hd = Math.round(hyp(heli.pos, lizard.position)), agl = heli.pos.y - H(heli.pos.x, heli.pos.z);
+    if (t682.st === 'trapped') { warn.push(['SCP-682 IN THE ACID · LID GOING ON', '#8dffa0']); return; }
+    if (hd < 70 && agl < 40) warn.push(['CLIMB! SCP-682 CAN REACH YOU', '#ff4a3d']);
+    else if (t682.st === 'chase') warn.push([`SCP-682 FOLLOWING · ${hd} m · TANK ${(hyp(heli.pos, S.BASIN) / 1000).toFixed(1)} km`, '#ffb347']);
+    else if (hd < 2500) warn.push([`SCP-682 ${hd} m · ${agl > 150 ? 'TOO HIGH FOR IT TO SEE YOU' : 'NOT FOLLOWING'}`, '#ffcf4a']);
+  };
+
+  // ───────────────────────────── shared ─────────────────────────────
+  const byId = Object.fromEntries(ops.map((o) => [o.id, o]));
+  return {
+    ops, byId,
+    entities: { statue, beast, oldman, lizard, crate },
+    step(dt) {
+      beacons.forEach((b, i) => { b.visible = ((C.t() * 1.6 + i * 0.37) % 1) < 0.45; });
+      step939(dt); step106(dt); step682(dt);
+      if (o173.state === 'contained' && !(foot.active && foot.op === o173)) poseBearers(dt);
+    },
+    // a landed helicopter inside one of the ground sites: which op does it start?
+    landedAt(pos) {
+      for (const o of [o173, o939, o106]) if (o.state !== 'contained' && hyp(pos, o.site) < o.lzR) {
+        if (o === o173 && hyp(pos, statue.position) < 60) return { msg: 'Too close to it. Lift and set down at least sixty metres from the statue.' };
+        if (o === o173 && t173.lost) { t173.lost = false; t173.bearers.forEach((m) => { m.alive = true; m.fall = 0; m.g.rotation.x = 0; }); }
+        return { op: o };
+      }
+      return null;
+    },
+    hunting() { return (t939.st === 'hunt') || (t106.st === 'stalk' && foot.active && foot.op === o106 && hyp(t106.pos, foot.pos) < 30) || t682.st === 'chase' || (t173.moving && foot.op === o173); },
+    nearestFor(p) {
+      let best = null, bd = Infinity;
+      for (const o of ops) { if (o.state === 'contained') continue; const t = o.target(), d = hyp(p, t.pos); if (d < bd) { bd = d; best = { op: o, pos: t.pos, label: t.label, d }; } }
+      return best;
+    },
+    mapMarks(mark) {
+      for (const o of ops) {
+        const col = o.state === 'contained' ? '#8dffa0' : '#ff4a3d';
+        const p = o === o682 ? lizard.position : o === o173 ? statue.position : o.site;
+        mark(p.x, p.z, col, o.state === 'contained' ? `${o.id} ✓` : o.id, 3.5);
+        if (o === o682 && t682.st !== 'dormant' && o.state !== 'contained') mark(S.BASIN.x, S.BASIN.z, '#b9e04a', 'ACID', 3);
+      }
+      if (t939.pingT > 0 && t939.lastPing) mark(t939.lastPing.x, t939.lastPing.z, `rgba(255,180,70,${t939.pingT / 10})`, 'voice', 2.5);
+    },
+    heliWarn(warn) { o682.heliWarn(warn); },
+    t173, t939, t106, t682, seen173, dropDoor, CAGE, GEN, CON, LEV, CH,
+    restore(ids) {
+      for (const id of ids) {
+        const o = byId[id]; if (!o) continue; o.state = 'contained';
+        if (o === o173) { crate.visible = true; crate.position.copy(statue.position); }
+        if (o === o939) { beast.position.copy(CAGE); cage.down = true; cage.doorY = 0; t939.st = 'trapped'; }
+        if (o === o106) { oldman.visible = false; t106.st = 'sealed'; t106.door.position.x = 0.875; t106.gen = t106.lure = true; }
+        if (o === o682) { lizard.position.set(S.BASIN.x, S.BASIN.y - 2.2, S.BASIN.z); t682.st = 'trapped'; lid.position.set(S.BASIN.x, S.BASIN.y + 1.9, S.BASIN.z); }
+      }
+    },
+  };
+}

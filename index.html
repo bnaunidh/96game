@@ -3,138 +3,216 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hammer Down — SCP-096</title>
+<title>SCP Games · Hammer Down: Site-64 Breach</title>
+<meta name="description" content="SCP Games. Fly MTF Nu-7 into the Site-64 breach and recontain SCP-096, 173, 939, 106 and 682.">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
 <style>
-:root{--hud:#8dffa0;--hudDim:rgba(141,255,160,.55);--red:#ff4a3d;--paper:#f4f1ea;--ink:#16140f;--mono:"SF Mono",Menlo,Consolas,monospace;--sans:-apple-system,"Helvetica Neue",Arial,sans-serif;--serif:Georgia,"Times New Roman",serif}
+:root{--hud:#8dffa0;--hudDim:rgba(141,255,160,.55);--red:#ff4a3d;--amber:#ffb347;--paper:#f2eee5;--ink:#16140f;--bg:#090a0b;--panel:#0e1211;--line:#233029;--mono:"SF Mono",Menlo,Consolas,monospace;--sans:-apple-system,"Helvetica Neue",Arial,sans-serif;--serif:Georgia,"Times New Roman",serif}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:#0b0c0d;color:#ddd;overflow:hidden;font-family:var(--sans)}
+html,body{margin:0;height:100%;background:var(--bg);color:#ddd;overflow:hidden;font-family:var(--sans)}
 canvas{display:block}
 #gl{position:fixed;inset:0}
 #hud{position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none}
-#radio{position:fixed;left:18px;top:16px;width:min(560px,46vw);font:13px/1.45 var(--mono);pointer-events:none}
-#radio .m{background:rgba(6,8,7,.62);border-left:3px solid var(--hudDim);padding:5px 10px;margin-bottom:4px;color:#e8efe9;transition:opacity 1.2s}
-#radio .m b{color:var(--hud);font-weight:600;margin-right:6px}
+#radio{position:fixed;left:18px;top:16px;width:min(540px,44vw);font:13px/1.45 var(--mono);pointer-events:none}
+#radio .m{background:rgba(6,8,7,.66);border-left:3px solid var(--hudDim);padding:6px 10px;margin-bottom:4px;color:#e8efe9;transition:opacity 1.2s;backdrop-filter:blur(2px)}
+#radio .m b{color:var(--hud);font-weight:600;margin-right:6px;letter-spacing:.04em}
 #radio .m.red{border-color:var(--red)} #radio .m.red b{color:var(--red)}
 #radio .m.crew b{color:#9fd4ff}
-#obj{position:fixed;left:18px;top:50%;transform:translateY(-30%);width:300px;font:12px/1.5 var(--mono);background:rgba(6,8,7,.55);padding:10px 12px;border:1px solid rgba(141,255,160,.18);pointer-events:none}
-#obj h4{margin:0 0 6px;font:600 11px var(--mono);letter-spacing:.16em;color:var(--hud)}
+#caption{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);font:italic 15px var(--serif);color:#f1e6c8;background:rgba(0,0,0,.55);padding:6px 14px;opacity:0;transition:opacity .5s;pointer-events:none;white-space:nowrap}
+#caption.on{opacity:1}
+#obj{position:fixed;left:18px;top:50%;transform:translateY(-34%);width:310px;font:12px/1.45 var(--mono);background:rgba(7,9,8,.7);border:1px solid rgba(141,255,160,.16);pointer-events:none;backdrop-filter:blur(3px)}
+#obj .bbh{display:flex;justify-content:space-between;align-items:center;padding:8px 12px 6px;border-bottom:1px solid rgba(141,255,160,.14);font:600 11px var(--mono);letter-spacing:.18em;color:var(--hud)}
+#obj .bbh b{font-size:13px;color:#fff;letter-spacing:.05em}
+#obj .row{display:grid;grid-template-columns:10px 34px 46px 1fr;align-items:center;gap:6px;padding:3px 12px;color:#cfd8d1}
+#obj .row i{width:7px;height:7px;border-radius:50%;background:var(--red);box-shadow:0 0 6px var(--red)}
+#obj .row b{color:#fff}
+#obj .row span{color:#7f8c83;font-size:10.5px}
+#obj .row em{font-style:normal;text-align:right;color:#9fb8a5;font-size:11px}
+#obj .row.contained i{background:var(--hud);box-shadow:none} #obj .row.contained{color:#6f7a72} #obj .row.contained b{color:#9fb8a5} #obj .row.contained em{color:var(--hud)}
+#obj .row.active i,#obj .row.following i{background:var(--amber);box-shadow:0 0 6px var(--amber)} #obj .row.active em,#obj .row.following em{color:var(--amber)}
+#obj .row.enraged em,#obj .row.moving em{color:var(--red)}
+#obj .proc{margin-top:6px;padding:8px 12px 10px;border-top:1px solid rgba(141,255,160,.14)}
+#obj .proc h5{margin:0 0 5px;font:600 11px var(--mono);letter-spacing:.14em;color:var(--hud)}
+#obj .proc.warn{background:rgba(120,10,6,.35)} #obj .proc.warn h5{color:#ff7a6e}
+#obj ul{margin:0;padding:0}
 #obj li{list-style:none;margin:3px 0;padding-left:16px;position:relative;color:#cfd8d1}
 #obj li:before{content:"▢";position:absolute;left:0;color:var(--hudDim)}
 #obj li.done{color:#6f7a72;text-decoration:line-through} #obj li.done:before{content:"■";color:var(--hud)}
 #obj li.now{color:#fff} #obj li.now:before{content:"▶";color:var(--hud)}
-#obj ul{margin:0;padding:0}
-.screen{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(8,9,10,.86);backdrop-filter:blur(3px);z-index:10;overflow:auto;padding:24px}
+#obj .proc.warn li.now:before{color:#ff7a6e}
+.screen{position:fixed;inset:0;display:flex;align-items:flex-start;justify-content:center;background:radial-gradient(ellipse at 30% 0%,rgba(30,44,36,.55),rgba(6,7,8,.94) 60%);backdrop-filter:blur(4px);z-index:10;overflow:auto;padding:22px}
 .hidden{display:none!important}
-.wrap{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:22px;max-width:1180px;width:100%}
-.doc{background:var(--paper);color:var(--ink);padding:28px 32px;font:14px/1.6 var(--serif);box-shadow:0 20px 60px rgba(0,0,0,.6);position:relative}
+.shell{max-width:1220px;width:100%}
+.brand{display:flex;align-items:center;gap:14px;margin:2px 0 18px}
+.brand svg{flex:none}
+.brand .nm{font:800 22px var(--sans);letter-spacing:.32em;color:#fff}
+.brand .tg{font:11px var(--mono);letter-spacing:.24em;color:var(--hudDim);margin-top:2px}
+.brand .sp{flex:1}
+.brand .chip{font:600 11px var(--mono);letter-spacing:.16em;color:var(--red);border:1px solid rgba(255,74,61,.5);padding:5px 10px;animation:blink 1.6s steps(2) infinite}
+@keyframes blink{50%{opacity:.35}}
+.wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:20px}
+.doc{background:var(--paper);color:var(--ink);padding:26px 30px;font:14px/1.58 var(--serif);box-shadow:0 24px 70px rgba(0,0,0,.6);position:relative}
 .doc .hdr{display:flex;align-items:center;gap:14px;border-bottom:2px solid var(--ink);padding-bottom:10px;margin-bottom:14px}
 .doc .hdr svg{flex:none}
 .doc .hdr .t{font:700 13px var(--sans);letter-spacing:.22em}
-.doc .hdr .s{font:11px var(--sans);letter-spacing:.3em;color:#555}
-.doc h2{font:700 22px var(--sans);margin:4px 0 2px}
-.doc .cls{font:600 13px var(--sans);margin-bottom:12px}
-.doc h3{font:700 13px var(--sans);letter-spacing:.06em;margin:14px 0 4px}
+.doc .hdr .s{font:11px var(--sans);letter-spacing:.28em;color:#555}
+.doc h2{font:700 22px var(--sans);margin:2px 0 2px}
+.doc .cls{font:600 13px var(--sans);margin-bottom:10px;color:#444}
+.doc h3{font:700 12px var(--sans);letter-spacing:.12em;margin:16px 0 8px;text-transform:uppercase}
 .doc p{margin:0 0 8px}
 .bar{background:var(--ink);color:var(--ink);padding:0 3px;user-select:none}
-.stamp{position:absolute;right:26px;top:84px;border:3px solid #a32018;color:#a32018;font:700 15px var(--sans);letter-spacing:.2em;padding:4px 10px;transform:rotate(8deg);opacity:.8}
-.ato{background:#0f1311;border:1px solid #263129;padding:22px 24px;font:13px/1.55 var(--mono);color:#cfe0d3}
-.ato h1{font:700 26px var(--sans);letter-spacing:.08em;margin:0;color:#fff}
-.ato .sub{color:var(--hud);letter-spacing:.2em;font-size:11px;margin:2px 0 14px}
-.ato h3{color:var(--hud);font:600 11px var(--mono);letter-spacing:.18em;margin:14px 0 6px}
+.stamp{position:absolute;right:26px;top:80px;border:3px solid #a32018;color:#a32018;font:700 15px var(--sans);letter-spacing:.2em;padding:4px 10px;transform:rotate(8deg);opacity:.8}
+.ents{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ent{border:1.5px solid #2a271f;padding:9px 11px 10px;background:#f8f5ee;position:relative}
+.ent .id{font:800 15px var(--sans);letter-spacing:.04em}
+.ent .k{position:absolute;right:9px;top:9px;font:700 10px var(--sans);letter-spacing:.12em;padding:2px 6px;border:1.5px solid currentColor}
+.ent .k.euclid{color:#9a6a06} .ent .k.keter{color:#a32018}
+.ent .nk{font:italic 12.5px var(--serif);color:#555;margin:1px 0 5px}
+.ent .pr{font:12.5px/1.45 var(--sans);color:#2b2922}
+.ent .pr b{font-weight:700}
+.ent.big{grid-column:1/-1}
+.ato{background:var(--panel);border:1px solid var(--line);padding:22px 24px;font:13px/1.55 var(--mono);color:#cfe0d3}
+.ato h1{font:800 28px var(--sans);letter-spacing:.06em;margin:0;color:#fff}
+.ato .sub{color:var(--hud);letter-spacing:.2em;font-size:11px;margin:3px 0 14px}
+.ato h3{color:var(--hud);font:600 11px var(--mono);letter-spacing:.18em;margin:16px 0 6px}
 .ato ol{margin:0;padding-left:20px}
+.ato ol li{margin:2px 0}
 .ato table{border-collapse:collapse;width:100%;font-size:12px}
 .ato td{padding:2px 6px 2px 0;vertical-align:top}
 .ato td:first-child{color:#fff;white-space:nowrap;width:1%}
+details{border-top:1px solid var(--line);margin-top:14px;padding-top:4px}
+details summary{cursor:pointer;color:var(--hud);font:600 11px var(--mono);letter-spacing:.18em;padding:8px 0;list-style:none}
+details summary::-webkit-details-marker{display:none}
+details summary:before{content:"▸ "} details[open] summary:before{content:"▾ "}
 kbd{font:11px var(--mono);border:1px solid #3a4a3e;border-bottom-width:2px;padding:0 5px;border-radius:3px;color:#fff;background:#18201b}
-.btn{margin-top:18px;width:100%;padding:14px;background:var(--hud);color:#07110a;border:0;font:700 15px var(--mono);letter-spacing:.18em;cursor:pointer}
-.btn:hover{background:#b9ffc5}
+.set{display:grid;grid-template-columns:92px 1fr 44px;gap:8px 10px;align-items:center;font:12px var(--mono)}
+.set label{color:#9fb8a5;letter-spacing:.12em;font-size:11px}
+.set output{color:#fff;text-align:right;font-size:11px}
+.set select{font:12px var(--mono);background:#18201b;color:#fff;border:1px solid #3a4a3e;padding:5px 6px;grid-column:2/4}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:4px;background:#2a3a2f;border-radius:2px;outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:var(--hud);cursor:pointer;border:0}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--hud);cursor:pointer;border:0}
+.set .note{grid-column:1/-1;color:#6f7a72;font-size:10.5px;margin-top:-2px}
+.btn{margin-top:16px;width:100%;padding:14px;background:var(--hud);color:#07110a;border:0;font:700 15px var(--mono);letter-spacing:.18em;cursor:pointer;transition:background .15s,transform .1s}
+.btn:hover{background:#b9ffc5} .btn:active{transform:translateY(1px)}
 .btn[disabled]{background:#3a4a3e;color:#8a9a8e;cursor:wait}
-.warn{color:#ffb4ac}
+.btn.ghost{background:#1b2620;color:#cfe0d3;border:1px solid #2f4035} .btn.ghost:hover{background:#24332a}
+.btn span{font-weight:400;opacity:.75;margin-left:8px;font-size:12px;letter-spacing:.08em}
+.btn.pulse{animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 4px rgba(141,255,160,.25)}}
 #load{font:12px var(--mono);color:var(--hudDim);margin-top:8px;min-height:1em}
-.gfx{margin-top:16px;font:12px var(--mono);color:#9fb8a5;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.gfx label{color:var(--hud);letter-spacing:.18em;font-size:11px}
-.gfx select{font:12px var(--mono);background:#18201b;color:#fff;border:1px solid #3a4a3e;padding:4px 6px}
-.gfx span{color:#6f7a72;font-size:11px}
-.credits{font:10.5px/1.5 var(--mono);color:#7d8b80;margin-top:14px}
-.credits a{color:#9fb8a5}
-#end .doc{max-width:760px;width:100%}
-#end .res{font:700 28px var(--sans);margin:4px 0 10px}
+.credits{font:10.5px/1.5 var(--mono);color:#6d7b70;margin-top:14px}
+#end{align-items:center}
+#end .doc{max-width:780px;width:100%}
+#end .res{font:800 30px var(--sans);margin:4px 0 10px;letter-spacing:.02em}
 #end table{width:100%;border-collapse:collapse;font:13px var(--mono);margin:10px 0}
 #end td{border-bottom:1px solid #d6d0c2;padding:5px 4px}
+#end table.ents tr.ok td:last-child{color:#1d5b2a;font-weight:700} #end table.ents tr.no td:last-child{color:#a32018;font-weight:700}
 #end .btns{display:flex;gap:10px}
-#end .btn{background:var(--ink);color:var(--paper)}
-#pause .ato{max-width:520px}
-@media (max-width:900px){.wrap{grid-template-columns:1fr}#obj{display:none}}
+#end .btn{background:var(--ink);color:var(--paper)} #end .btn.ghost{background:#e4dfd3;color:var(--ink);border:1px solid #bdb6a6}
+#pause{align-items:center}
+#pause .ato{max-width:520px;width:100%}
+@media (max-width:980px){.wrap{grid-template-columns:1fr}#obj{display:none}.ents{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <canvas id="gl"></canvas>
 <canvas id="hud"></canvas>
 <div id="radio"></div>
-<div id="obj" class="hidden"><h4>OBJECTIVES</h4><ul id="objl"></ul></div>
+<div id="caption"></div>
+<div id="obj" class="hidden"><div id="objl"></div></div>
 
 <div id="title" class="screen">
-  <div class="wrap">
-    <div class="doc">
-      <div class="hdr">
-        <svg width="46" height="46" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44" fill="none" stroke="#16140f" stroke-width="7"/><circle cx="50" cy="50" r="17" fill="none" stroke="#16140f" stroke-width="7"/><g stroke="#16140f" stroke-width="9"><path d="M50 4v20M50 76v20M10 73l17-10M73 37l17-10M10 27l17 10M73 63l17 10"/></g></svg>
-        <div><div class="t">SCP FOUNDATION</div><div class="s">SECURE · CONTAIN · PROTECT</div></div>
-      </div>
-      <div class="stamp">LEVEL 3</div>
-      <h2>Item #: SCP-096</h2>
-      <div class="cls">Object Class: Euclid</div>
-      <h3>Summary (abridged for flight crews)</h3>
-      <p>SCP-096 is a pale, emaciated humanoid roughly 2.4 m tall with long arms and a jaw that opens far wider than any human's. It is usually docile, and sits crying softly with its face turned away.</p>
-      <p><b>Anyone who sees its face becomes a target. That includes a photograph, a video feed or a single frame.</b> It then spends a short time in extreme distress before it travels to the viewer in a straight line, at speeds over 35 m/s, through anything in the way. Every recorded attempt to stop it on the way has failed.</p>
-      <p>While docile, SCP-096 can be approached and handled if its face is never seen. Covering its head with an opaque bag makes recontainment safe.</p>
-      <h3>Incident 096-ΔS (today, 14:02 local)</h3>
-      <p>The transport for a scheduled transfer left the road in the Kettle Range. Its containment cell was breached. SCP-096 is now sitting in a clearing next to the wreck, <span class="bar">█████</span> km from the nearest town. Its head is uncovered. Three of the transport crew are unaccounted for.</p>
-      <p>The transport crew placed an IR strobe near the subject before they fell back.</p>
-      <h3>Recovery plan</h3>
-      <p>MTF Nu-7 (“Hammer Down”) will fly in by UH-60, land behind the subject and approach it <b>blindfolded</b>, working by sound. Once its head is bagged, the subject is loaded aboard and flown to the forward base. The flight crew are <b>not</b> blindfolded. <span class="bar">████████ ███ ██████████</span>.</p>
+  <div class="shell">
+    <div class="brand">
+      <svg width="40" height="40" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="43" fill="none" stroke="#e9e6dd" stroke-width="7"/><circle cx="50" cy="50" r="15" fill="none" stroke="#e9e6dd" stroke-width="7"/><g stroke="#e9e6dd" stroke-width="9"><path d="M50 4v22M50 74v22M10 73l19-11M71 38l19-11M10 27l19 11M71 62l19 11"/></g></svg>
+      <div><div class="nm">SCP GAMES</div><div class="tg">SECURE · CONTAIN · PROTECT</div></div>
+      <div class="sp"></div>
+      <div class="chip">● SITE-64 BREACH IN PROGRESS</div>
     </div>
-    <div class="ato">
-      <h1>HAMMER DOWN</h1>
-      <div class="sub">MTF NU-7 · UH-60M “HAMMER 2” · SCP-096 RECOVERY</div>
-      <h3>YOUR JOB</h3>
-      <ol>
-        <li>Lift off from the forward base and fly north up the valley to the crash site.</li>
-        <li>Find the subject with the nose camera. <b>Never zoom in on its face.</b> The red wedge on the map shows where its face points.</li>
-        <li>Land <b>behind it</b> (outside the wedge), 100–400 m away, so the team can get out.</li>
-        <li>Once you land you get out as <b>Hammer-1</b>, on point. Your <b>SCRAMBLE goggles</b> blank out its face, but they're a beta unit and they fault. When they do, hold <kbd>G</kbd> (eyes down) until they reboot. Get to its head, take the hood (<kbd>3</kbd>) and hold <kbd>F</kbd>. Then walk back to the helicopter.</li>
-        <li>Once it's bagged, land beside it to load it, then fly back and land on the base pad.</li>
-      </ol>
-      <h3>AIRCRAFT</h3>
-      <table><tr><td>Type</td><td>UH-60M Black Hawk, nose-mounted camera turret (TV)</td></tr>
-      <tr><td>Aboard</td><td>6 × MTF Nu-7 operators, blindfolded, with a containment hood</td></tr>
-      <tr><td>Fuel</td><td>20 min before you have to land</td></tr></table>
-      <h3>CONTROLS</h3>
-      <table>
-        <tr><td><kbd>W</kbd><kbd>S</kbd> <kbd>A</kbd><kbd>D</kbd></td><td>cyclic: nose down/up, bank left/right</td></tr>
-        <tr><td><kbd>Q</kbd><kbd>E</kbd></td><td>pedals: yaw left/right</td></tr>
-        <tr><td><kbd>Shift</kbd><kbd>Ctrl</kbd></td><td>collective up/down (or <kbd>R</kbd>/<kbd>F</kbd>)</td></tr>
-        <tr><td><kbd>←↑↓→</kbd> <kbd>Z</kbd><kbd>X</kbd></td><td>slew camera · zoom in/out (mouse wheel too)</td></tr>
-        <tr><td><kbd>C</kbd> <kbd>T</kbd></td><td>cue camera to the strobe · camera full screen</td></tr>
-        <tr><td><kbd>G</kbd> (hold)</td><td>look away: crew eyes down, camera off</td></tr>
-        <tr><td><kbd>1</kbd><kbd>2</kbd> <kbd>Tab</kbd></td><td>chase / cockpit view · big map · drag the mouse to look around</td></tr>
-        <tr><td><kbd>H</kbd> <kbd>V</kbd></td><td>hover hold (auto-level) · <b>height hold</b> (Shift/Ctrl then move the held height; take it to 0 to land)</td></tr>
-        <tr><td><kbd>Esc</kbd></td><td>pause</td></tr>
-        <tr><td colspan="2" style="color:#8dffa0;padding-top:6px">ON FOOT</td></tr>
-        <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <kbd>Shift</kbd></td><td>walk · run · click, then move the mouse to look (or arrow keys)</td></tr>
-        <tr><td><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></td><td>SCRAMBLE goggles on/off · M4 (click to fire, <kbd>R</kbd> reload; bullets don't hurt it) · the hood</td></tr>
-        <tr><td><kbd>F</kbd> (hold) <kbd>G</kbd></td><td>pull the hood over its head · eyes down</td></tr>
-      </table>
-      <div class="gfx"><label for="gfx">GRAPHICS</label> <select id="gfx"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low (older laptops)</option></select> <span>changing it reloads the page</span></div>
-      <button class="btn" id="go" disabled>LOADING…</button>
-      <div id="load"></div>
-      <div class="credits">Models: SCP-096 and Foundation guard by ThatJamGuy (CC BY 4.0) · UH-60M by Yi Tsung Lee (CC BY 4.0) · textures and HDRI from Poly Haven (CC0) · SCP-096 sounds and music from SCP – Containment Breach by Regalis and contributors (CC BY-SA 3.0) · recorded sounds from BigSoundBank (CC0) , Wikimedia Commons (CC BY 3.0) and Flixberry Entertainment on OpenGameArt (wind, CC BY 3.0). SCP-096 was created by Dr Dan for the SCP Wiki (CC BY-SA 3.0). Full list in CREDITS.md.</div>
+    <div class="wrap">
+      <div class="doc">
+        <div class="hdr">
+          <svg width="44" height="44" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44" fill="none" stroke="#16140f" stroke-width="7"/><circle cx="50" cy="50" r="17" fill="none" stroke="#16140f" stroke-width="7"/><g stroke="#16140f" stroke-width="9"><path d="M50 4v20M50 76v20M10 73l17-10M73 37l17-10M10 27l17 10M73 63l17 10"/></g></svg>
+          <div><div class="t">SCP FOUNDATION · ORDER 05-ΔS</div><div class="s">SITE-64 · KETTLE RANGE</div></div>
+        </div>
+        <div class="stamp">LEVEL 3</div>
+        <h2>Containment Breach, Site-64</h2>
+        <div class="cls">Today, 14:02 local · five anomalies uncontained</div>
+        <p>A power failure at Site-64 opened every cell on the lower levels. A transport moving SCP-096 out of the area left the road and was breached. Five anomalies are now loose across the valley, <span class="bar">█████</span> km from the nearest town.</p>
+        <p>MTF Nu-7 <b>“Hammer Down”</b> is to recontain all five. Each needs its own procedure, below. Recontain them in any order. The forward base can refuel the aircraft and replace losses.</p>
+        <h3>The five</h3>
+        <div class="ents">
+          <div class="ent"><span class="k euclid">EUCLID</span><div class="id">SCP-096</div><div class="nk">“The Shy Guy”</div><div class="pr">Never see its face, not even on the camera. Land behind it, walk in with <b>SCRAMBLE</b> goggles, hood it, fly it to base. <b>If it sees you:</b> climb above 150 ft and bait it into the base cell.</div></div>
+          <div class="ent"><span class="k euclid">EUCLID</span><div class="id">SCP-173</div><div class="nk">“The Sculpture”</div><div class="pr">It moves only when nobody is looking. Keep your eyes on it while two officers carry the crate over it. <b>Blink</b> (Space) early, never when they're close.</div></div>
+          <div class="ent"><span class="k keter">KETER</span><div class="id">SCP-939</div><div class="nk">“With Many Voices”</div><div class="pr">Blind. It hunts by sound and calls out in stolen voices. Crouch, set the <b>lure</b> in the cage, get clear, then drop the door when it's inside.</div></div>
+          <div class="ent"><span class="k keter">KETER</span><div class="id">SCP-106</div><div class="nk">“The Old Man”</div><div class="pr">Walks through anything and rises up behind you. Don't let it touch you. Start the generator, arm the lure, then <b>seal</b> the chamber once it's in.</div></div>
+          <div class="ent big"><span class="k keter">KETER</span><div class="id">SCP-682</div><div class="nk">“Hard-to-Destroy Reptile”</div><div class="pr">Can't be killed, hates everything alive, and it's heading for the base. Get it chasing the helicopter, <b>100–450 ft</b> up (lower and it rips your tail off), and lead it into the acid tank.</div></div>
+        </div>
+      </div>
+      <div class="ato">
+        <h1>HAMMER DOWN</h1>
+        <div class="sub">MTF NU-7 · UH-60M “HAMMER 2” · SITE-64 BREACH</div>
+        <h3>HOW IT WORKS</h3>
+        <ol>
+          <li>Every loose anomaly is a red marker on the map (<kbd>Tab</kbd> for the big map). Fly to one.</li>
+          <li>Land at its site and you get out on foot as <b>Hammer-1</b>. The left panel shows the procedure step by step.</li>
+          <li>When it's contained, walk back to the helicopter. Press <kbd>E</kbd> at the door to abort and come back later.</li>
+          <li>SCP-682 is the exception: you catch it from the air.</li>
+          <li>Land on the base pad to refuel. Progress is saved after every containment, so you can resume.</li>
+        </ol>
+        <details>
+          <summary>CONTROLS</summary>
+          <table>
+            <tr><td><kbd>W</kbd><kbd>S</kbd> <kbd>A</kbd><kbd>D</kbd></td><td>cyclic: nose down/up, bank left/right</td></tr>
+            <tr><td><kbd>Q</kbd><kbd>E</kbd></td><td>pedals: yaw left/right</td></tr>
+            <tr><td><kbd>Shift</kbd><kbd>Ctrl</kbd></td><td>collective up/down (or <kbd>R</kbd>/<kbd>F</kbd>)</td></tr>
+            <tr><td><kbd>H</kbd> <kbd>V</kbd></td><td>hover hold · <b>height hold</b> (then Shift/Ctrl move the held height; take it to 0 to land)</td></tr>
+            <tr><td><kbd>←↑↓→</kbd> <kbd>Z</kbd><kbd>X</kbd></td><td>slew camera · zoom (mouse wheel too)</td></tr>
+            <tr><td><kbd>C</kbd> <kbd>T</kbd></td><td>cue camera to the 096 strobe · camera full screen</td></tr>
+            <tr><td><kbd>G</kbd> (hold)</td><td>look away: eyes down, camera off</td></tr>
+            <tr><td><kbd>1</kbd><kbd>2</kbd> <kbd>Tab</kbd></td><td>chase / cockpit view · big map · drag to look around</td></tr>
+            <tr><td><kbd>Esc</kbd></td><td>pause and sound settings</td></tr>
+            <tr><td colspan="2" style="color:#8dffa0;padding-top:8px">ON FOOT</td></tr>
+            <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <kbd>Shift</kbd> <kbd>C</kbd></td><td>walk · run · crouch (quiet). Click, then move the mouse to look</td></tr>
+            <tr><td><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></td><td>your three slots (they change per anomaly). Slot 2 is always the M4: click fires, <kbd>R</kbd> reloads</td></tr>
+            <tr><td><kbd>F</kbd> (hold)</td><td>use / interact (hood, lure, generator, seal…)</td></tr>
+            <tr><td><kbd>Space</kbd></td><td>blink (SCP-173)</td></tr>
+            <tr><td><kbd>E</kbd></td><td>at the helicopter door: get back in</td></tr>
+          </table>
+        </details>
+        <details open>
+          <summary>SETTINGS</summary>
+          <div class="set">
+            <label for="gfx">GRAPHICS</label><select id="gfx"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low (older laptops)</option></select>
+            <div class="note">Changing graphics reloads the page.</div>
+          </div>
+          <div class="set snd" style="margin-top:10px">
+            <label>MASTER</label><input type="range" min="0" max="100" data-snd="master"><output data-sndv="master"></output>
+            <label>MUSIC</label><input type="range" min="0" max="100" data-snd="music"><output data-sndv="music"></output>
+            <label>EFFECTS</label><input type="range" min="0" max="100" data-snd="fx"><output data-sndv="fx"></output>
+            <label>SCORE</label><select data-snd="score"><option value="auto">Full score: Eyes Down + themes</option><option value="eyesdown">Eyes Down only (ambient)</option><option value="classic">Hammer Down theme in flight</option><option value="off">No music</option></select>
+          </div>
+        </details>
+        <button class="btn hidden" id="resume0">RESUME OPERATION <span></span></button>
+        <button class="btn" id="go" disabled>LOADING…</button>
+        <div id="load"></div>
+        <div class="credits">Models: SCP-096, 173, 106, 939 and the guard by ThatJamGuy · SCP-682 by cg097 · SCP-173 crate by SCPGames · UH-60M by Yi Tsung Lee (all CC BY 4.0) · Poly Haven trees, rocks, props, textures and HDRI (CC0) · military base by Oxygen3D (CC BY 4.0) · SCP sounds from SCP – Containment Breach by Regalis and contributors (CC BY-SA 3.0). SCP Foundation content is CC BY-SA 3.0. Original music. Full list in CREDITS.md.</div>
+      </div>
     </div>
   </div>
 </div>
 
-<div id="pause" class="screen hidden"><div class="ato"><h1>PAUSED</h1><div class="sub">HAMMER DOWN</div>
-<p>Press <kbd>Esc</kbd> to go back to the mission.</p><button class="btn" id="resume">RESUME</button><button class="btn" id="restart2" style="background:#2b3a2f;color:#cfe0d3">RESTART MISSION</button></div></div>
+<div id="pause" class="screen hidden"><div class="ato"><h1>PAUSED</h1><div class="sub">SCP GAMES · HAMMER DOWN</div>
+  <h3>SOUND</h3>
+  <div class="set snd">
+    <label>MASTER</label><input type="range" min="0" max="100" data-snd="master"><output data-sndv="master"></output>
+    <label>MUSIC</label><input type="range" min="0" max="100" data-snd="music"><output data-sndv="music"></output>
+    <label>EFFECTS</label><input type="range" min="0" max="100" data-snd="fx"><output data-sndv="fx"></output>
+    <label>SCORE</label><select data-snd="score"><option value="auto">Full score: Eyes Down + themes</option><option value="eyesdown">Eyes Down only (ambient)</option><option value="classic">Hammer Down theme in flight</option><option value="off">No music</option></select>
+  </div>
+  <p style="margin-top:14px">Press <kbd>Esc</kbd> to go back to the mission. Progress is saved after each containment.</p>
+  <button class="btn" id="resume">RESUME</button><button class="btn ghost" id="restart2">RESTART FROM CHECKPOINT</button></div></div>
 
 <div id="end" class="screen hidden"><div class="doc" id="endDoc"></div></div>
 

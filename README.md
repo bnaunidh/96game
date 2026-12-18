@@ -1,8 +1,16 @@
-# HAMMER DOWN — an SCP-096 recovery game
+# SCP GAMES · HAMMER DOWN: SITE-64 BREACH
 
-You fly the UH-60M **"HAMMER 2"** for MTF Nu-7. SCP-096 broke out of a crashed transport and is sitting in a valley clearing. Fly the blindfolded team in, put them down **behind** it, keep watch while they hood it, then bring it home.
+Site-64 has breached. You fly the UH-60M **"HAMMER 2"** for MTF Nu-7 and recontain all five anomalies loose in the valley, in any order:
 
-**The one rule:** nobody sees its face. That includes your eyes *and* the nose camera. Zooming the camera onto its face, or hovering in front of it, fills the FACE EXPOSURE bar. At 100% it screams, and then it comes for you.
+| | How it's contained |
+|---|---|
+| **SCP-096** | Never see its face (eyes or camera). Land behind it, walk in with beta SCRAMBLE goggles, hood it, fly it to base. If it sees you: climb above 150 ft and bait it into the open cell at the base. |
+| **SCP-173** | It moves when nobody looks. Keep it in sight while two officers carry the crate over it; blink (Space) early, never when they're close. |
+| **SCP-939** | Blind, hunts by sound, calls out in stolen voices. Crouch (C), set the lure in the cage, get clear, drop the door when it's inside. |
+| **SCP-106** | Rises up behind you; don't let it touch you. Start the generator, arm the lure, seal the chamber once it walks in. Rounds drive it under for a while. |
+| **SCP-682** | Caught from the air: get it chasing you at 100–450 ft, lead it into the acid tank. Too low and it tears your tail off; ignore it and it walks into the base. |
+
+Land on the base pad to refuel and replace losses. Progress is saved after each containment (RESUME on the title screen). Sound settings (master / music / effects / which score) are on the title screen and in the pause menu.
 
 ## Play
 **Online:** https://bnaunidh.github.io/96game/
@@ -19,7 +27,7 @@ You fly the UH-60M **"HAMMER 2"** for MTF Nu-7. SCP-096 broke out of a crashed t
 | Shift / Ctrl (or R / F) | collective up / down |
 | H | hover hold (auto-level and stop drifting) |
 | V | height hold: keeps your radar altitude, looks ahead over ridges; Shift/Ctrl move the held height, take it to 0 to land |
-| **On foot** | WASD walk, Shift run, mouse look (click first), 1 SCRAMBLE goggles, 2 M4 (R reload), 3 hood, hold F to hood it, G eyes down |
+| **On foot** | WASD walk, Shift run, C crouch, mouse look (click first), 1/2/3 your slots (2 is always the M4, R reload), hold F to use, Space blink (173), E at the door to get back in, G eyes down |
 | Arrows, Z X, wheel | slew / zoom the nose camera |
 | C | cue the camera to the IR strobe |
 | T | camera full screen |
@@ -34,6 +42,6 @@ You fly the UH-60M **"HAMMER 2"** for MTF Nu-7. SCP-096 broke out of a crashed t
 - Keep the camera wide (above about 8°) unless it's facing away.
 
 ## Files
-`index.html` (briefing, HUD shell), `src/main.js` (everything else), `assets/` (models, textures, sounds), `vendor/` (three.js). Credits and licences: **CREDITS.md**.
+`index.html` (title screen, HUD shell), `src/main.js` (flight, SCP-096, HUD, audio), `src/breach.js` (SCP-173, 939, 106, 682 and their sites), `assets/` (models, textures, sounds), `vendor/` (three.js). Credits and licences: **CREDITS.md**.
 
-Testing hooks: `index.html?autostart&mute` starts muted; `window.__game.step(seconds)` advances the sim headless.
+Testing hooks: `index.html?autostart&mute` starts muted (`&resume=1` from the checkpoint); `window.__game.step(seconds)` advances the sim headless; `__game.BR` is the breach (ops, entities); `__game.startFootOp('173')` drops you on foot.
