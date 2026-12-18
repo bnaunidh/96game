@@ -1206,14 +1206,15 @@ function updateAudio(dt, airspeed) {
   if (!audio.ctx) return;
   const n = audio.nodes, inside = camMode === 'nose' || flir.full, t = audio.ctx.currentTime;
   if (audio.score) { audio.score.setMood(moodFor(mission.stage, s096.state, mission.ended), t); audio.score.update(t, dt); }
-  if (n.rotor) { n.rotor.s.playbackRate.setTargetAtTime(0.86 + heli.col * 0.28, t, 0.3); n.rotor.g.gain.setTargetAtTime(heli.crashed ? 0 : (inside ? 0.45 : 0.85) * (0.55 + heli.col * 0.6), t, 0.2); n.rotor.f.frequency.setTargetAtTime(inside ? 1400 : 9000, t, 0.2); }
+  const far = foot.active ? clamp(22 / Math.max(22, camera.position.distanceTo(heli.pos)), 0.02, 1) : 1;
+  if (n.rotor) { n.rotor.s.playbackRate.setTargetAtTime(0.86 + heli.col * 0.28, t, 0.3); n.rotor.g.gain.setTargetAtTime(heli.crashed ? 0 : (inside ? 0.45 : 0.85) * (0.55 + heli.col * 0.6) * far, t, 0.2); n.rotor.f.frequency.setTargetAtTime(inside ? 1400 : 9000, t, 0.2); }
   if (n.cabin) n.cabin.g.gain.setTargetAtTime(heli.crashed ? 0 : inside ? 0.35 : 0.05, t, 0.3);
   if (n.wind) n.wind.g.gain.setTargetAtTime(smooth(8, 75, airspeed) * 0.35, t, 0.4);
   if (n.drone) n.drone.g.gain.setTargetAtTime(s096.state === 'panic' || s096.state === 'run' ? 0.22 : exposure > 5 ? 0.06 : 0, t, 0.5);
   // while it screams, the rotor and cabin noise duck so the scream cuts through
   const duck = s096.state === 'panic' || s096.state === 'run' ? 0.4 : 1;
-  if (n.rotor && duck < 1) n.rotor.g.gain.setTargetAtTime((inside ? 0.45 : 0.85) * (0.55 + heli.col * 0.6) * duck, t, 0.15);
-  if (n.cabin && duck < 1) n.cabin.g.gain.setTargetAtTime((inside ? 0.35 : 0.05) * duck, t, 0.15);
+  if (n.rotor && duck < 1) n.rotor.g.gain.setTargetAtTime((inside ? 0.45 : 0.85) * (0.55 + heli.col * 0.6) * duck * far, t, 0.15);
+  if (n.cabin && duck < 1) n.cabin.g.gain.setTargetAtTime((inside ? 0.35 : 0.05) * duck * far, t, 0.15);
   const dist096 = s096.root.position.distanceTo(heli.pos);
   if (n.servo) {
     const now = performance.now(), cam = running && !foot.active && flir.on && !avert;
@@ -1559,6 +1560,13 @@ function drawMap(x0, y0, size) {
 const MONO = '"SF Mono", Menlo, monospace';
 function drawHud(fwdSpeed, vs, agl) {
   const g = hx, W = hud.width, Hh = hud.height, d = HDPR;
+  if (scare.t >= 0) {
+    g.clearRect(0, 0, W, Hh);
+    const fl = Math.random() < 0.5 ? 0.35 : 0.08; g.fillStyle = `rgba(160,0,0,${fl * (1 - smooth(1.2, 1.7, scare.t))})`; g.fillRect(0, 0, W, Hh);
+    for (let i = 0; i < 60; i++) { const y = Math.random() * Hh, h = (2 + Math.random() * 16) * d, v = Math.floor(Math.random() * 255); g.fillStyle = `rgba(${v},${v},${v},${0.08 + Math.random() * 0.25})`; g.fillRect(0, y, W, h); }
+    if (scare.t > 1.3) { g.fillStyle = `rgba(0,0,0,${smooth(1.3, 1.85, scare.t)})`; g.fillRect(0, 0, W, Hh); }
+    return;
+  }
   g.clearRect(0, 0, W, Hh);
   if (!running) return;
   if (avert) { g.fillStyle = 'rgba(4,5,5,.94)'; g.fillRect(0, 0, W, Hh); g.fillStyle = '#8dffa0'; g.font = `600 ${16 * d}px ${MONO}`; g.textAlign = 'center'; g.fillText(foot.active ? 'EYES DOWN' : 'EYES DOWN, INSTRUMENTS ONLY', W / 2, Hh / 2 - 60 * d); g.textAlign = 'left'; }
@@ -1685,6 +1693,7 @@ function crashOut(why) {
 }
 const _fw = new V3(), _up = new V3(), _rt = new V3();
 function stepHeli(dt) {
+  if (heli.ai) return aiFly(dt);
   if (heli.crashed) { heli.vel.y -= G * dt; heli.pos.addScaledVector(heli.vel, dt); const gh = H(heli.pos.x, heli.pos.z); if (heli.pos.y < gh) { heli.pos.y = gh; heli.vel.set(0, 0, 0); } heli.roll = lerp(heli.roll, 1.4, dt); heli.rotorRPM = Math.max(0, heli.rotorRPM - dt * 0.4); return; }
   const q = heliQuat(); _fw.set(0, 0, -1).applyQuaternion(q); _up.set(0, 1, 0).applyQuaternion(q); _rt.set(1, 0, 0).applyQuaternion(q);
   const hfw = new V3(-Math.sin(heli.yaw), 0, -Math.cos(heli.yaw)), hrt = new V3(Math.cos(heli.yaw), 0, -Math.sin(heli.yaw));
@@ -1788,15 +1797,99 @@ function step096(dt) {
     const to = new V3(prey.x - r.position.x, 0, prey.z - r.position.z); const d = to.length();
     s096.runT = (s096.runT || 0) + dt;
     const v = lerp(45, 95, smooth(0, 3.5, s096.runT));          // bolts off at ~160 km/h and tops out around 340 km/h
-    if (d > 6) { to.divideScalar(d); r.position.addScaledVector(to, Math.min(d - 5, v * dt)); r.rotation.y = Math.atan2(to.x, to.z); }
+    const stopAt = foot.active ? 0.8 : 5;
+    if (d > stopAt + 1) { to.divideScalar(d); r.position.addScaledVector(to, Math.min(d - stopAt, v * dt)); r.rotation.y = Math.atan2(to.x, to.z); }
     r.position.y = H(r.position.x, r.position.z);
     const agl = heli.pos.y - H(heli.pos.x, heli.pos.z);
-    if (foot.active && d < 3.2 && !mission.ended) { mission.flags.caught = true; radio('It\'s on Hammer-1. It\'s on him!', 'HAMMER ACTUAL', 'red'); setTimeout(() => endMission(false, 'SCP-096 reached you'), 900); }
-    if (!foot.active && d < 14 && agl < 45 && !mission.ended) { mission.flags.caught = true; radio('It\'s on the airframe. It\'s inside the cabin!', 'HAMMER 2', 'red'); heli.crashed = true; heli.col = 0; setTimeout(() => endMission(false, 'SCP-096 reached the aircraft'), 2200); }
+    if (foot.active && d < 3.2 && !mission.ended && scare.t < 0) startJumpscare(heli.ai ? 'Left behind. SCP-096 reached Hammer-1' : 'SCP-096 reached Hammer-1');
+    if (!foot.active && d < 14 && agl < 45 && !mission.ended && scare.t < 0) { heli.crashed = true; heli.col = 0; startJumpscare('SCP-096 reached the aircraft'); }
     if (d < 30) play096('Attack', 0.3); else play096('Run', 0.3);
   }
   // hood follows the head
   if (s096.bag.visible && !s096.bag.userData.fitted) fitHood();
+}
+// if it snaps while you're out, the crew holds as long as they dare, then lifts without you
+function crewDecision(dt) {
+  if (!foot.active || heli.ai || !(s096.state === 'panic' || s096.state === 'run')) return;
+  if (mission.leaveAt == null) {
+    mission.leaveAt = mission.t + 8 + Math.random() * 4;
+    radio('HAMMER-1, IT\'S COMING! Get back to the bird NOW!', 'CREW CHIEF', 'red', 0.8);
+    radio('We can\'t hold long, Hammer-1. Move!', 'HAMMER 2', 'red', 5);
+  }
+  const charging = s096.state === 'run' && s096.root.position.distanceTo(heli.pos) < 260;
+  if (mission.t > mission.leaveAt || charging) {
+    heli.ai = true; heli.aiT = 0; heli.hover = false; heli.altHold = null;
+    const away = new V3(heli.pos.x - s096.root.position.x, 0, heli.pos.z - s096.root.position.z); if (away.lengthSq() < 1) away.set(0, 0, 1);
+    heli.aiDir = away.normalize();
+    team.forEach((m) => { if (m.slot !== 0 && m.state !== 'aboard') m.state = 'aboard'; });
+    radio('We\'re lifting! I\'m sorry, Hammer-1. I\'m sorry.', 'HAMMER 2', 'red');
+  }
+}
+// the aircraft flying itself out: straight up, then away from it
+function aiFly(dt) {
+  heli.landed = false; heli.aiT += dt; heli.rotorRPM = 1; heli.col = 0.75;
+  const agl = heli.pos.y - H(heli.pos.x, heli.pos.z), vh = smooth(2.5, 8, heli.aiT) * 42;
+  heli.vel.set(heli.aiDir.x * vh, agl < 70 ? 7.5 : 0.8, heli.aiDir.z * vh); heli.pos.addScaledVector(heli.vel, dt);
+  heli.yaw += (Math.atan2(-heli.aiDir.x, -heli.aiDir.z) - heli.yaw) * Math.min(1, dt * 1.5);
+  heli.pitch += (-0.14 * smooth(2.5, 6, heli.aiT) - heli.pitch) * Math.min(1, dt * 2); heli.roll *= 1 - Math.min(1, dt * 2);
+  return { fwdSpd: vh, agl };
+}
+// ── death: it is in your face
+const scare = { t: -1, reason: '' };
+function startJumpscare(reason) {
+  if (scare.t >= 0) return;
+  scare.t = 0; scare.reason = reason; mission.flags.caught = true; scare.yaw = null; scare.pitch = 0;
+  $('#radio').style.visibility = 'hidden'; $('#obj').classList.add('hidden');
+  if (!foot.active) { camMode = 'nose'; camYaw = 0; camPitch = 0.1; }
+  if (document.pointerLockElement) document.exitPointerLock?.();
+  play096('Run', 0.05);
+  if (audio.ctx) {
+    const ctx = audio.ctx, now = ctx.currentTime;
+    if (audio.shriek) audio.shriek.g.gain.setTargetAtTime(0, now, 0.02);
+    if (audio.tracks) { audio.tracks.flight.g.gain.setTargetAtTime(0, now, 0.02); audio.tracks.mtf.g.gain.setTargetAtTime(0, now, 0.02); }
+    if (audio.chase) audio.chase.g.gain.setTargetAtTime(0, now, 0.05);
+    const buf = audio.buf.s96scream || audio.buf.s96trig;
+    if (buf) { const s = ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = 1.08; const g = ctx.createGain(); g.gain.value = 3.2; s.connect(g).connect(audio.nodes.scream); s.start(now, Math.min(2.8, buf.duration - 2)); s.stop(now + 2.2); }
+    // the sting: a slam of noise and a sub drop
+    const n = Math.floor(ctx.sampleRate * 1.4), b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) { const t = i / ctx.sampleRate; d[i] = (Math.random() * 2 - 1) * Math.exp(-t * 6) * 0.9 + Math.sin(2 * Math.PI * (90 - 55 * Math.min(1, t * 2)) * t) * Math.exp(-t * 2.5); }
+    const st = ctx.createBufferSource(); st.buffer = b; const sg = ctx.createGain(); sg.gain.value = 2.4; st.connect(sg).connect(audio.nodes.scream); st.start(now);
+  }
+}
+function stepJumpscare(dt) {
+  if (!scare.hold) scare.t += dt;                                  // scare.hold: test hook to freeze a frame
+  if (s096.mixer) s096.mixer.update(dt);
+  // put its head right in front of the eyes, lunging from 2.4 m to almost nothing
+  const f = new V3(0, 0, -1).applyQuaternion(camera.quaternion); f.y *= 0.3; f.normalize();
+  const dist = lerp(3.4, 0.85, smooth(0, 0.45, scare.t)) + Math.sin(scare.t * 31) * 0.03;
+  const want = camera.position.clone().addScaledVector(f, dist); want.y -= 0.22;
+  s096.root.visible = true;
+  if (scare.yaw == null) scare.yaw = Math.atan2(-f.x, -f.z);
+  s096.root.rotation.y = scare.yaw; s096.root.position.set(want.x, want.y - 2.4, want.z); s096.root.updateMatrixWorld(true);
+  // measure where its face really points (head bone → eyes) and turn it until that points at the camera
+  const hp = new V3();
+  if (s096.head) {
+    s096.head.getWorldPosition(hp);
+    if (!scare.eyes) s096.root.traverse((o) => { if (o.isSkinnedMesh && o.material.name === 'eyes') scare.eyes = o; });
+    if (scare.eyes) {
+      const ec = new THREE.Box3().setFromObject(scare.eyes, true).getCenter(new V3());
+      const fd = new V3(ec.x - hp.x, 0, ec.z - hp.z), to = new V3(-f.x, 0, -f.z);
+      if (fd.lengthSq() > 1e-6) { fd.normalize(); to.normalize(); const ang = Math.atan2(fd.x * to.z - fd.z * to.x, fd.dot(to)); scare.yaw -= ang; s096.root.rotation.y = scare.yaw; s096.root.updateMatrixWorld(true); }
+      // and tip it back until the face comes up to the eyes (it runs head-down)
+      s096.head.getWorldPosition(hp); const ec2 = new THREE.Box3().setFromObject(scare.eyes, true).getCenter(new V3());
+      const f3 = ec2.clone().sub(hp).normalize(), t3 = camera.position.clone().sub(hp).normalize();
+      const err = Math.asin(clamp(t3.y, -1, 1)) - Math.asin(clamp(f3.y, -1, 1));
+      scare.pitch = clamp((scare.pitch || 0) - err * 0.6, -1.0, 0.6);
+      s096.root.rotation.order = 'YXZ'; s096.root.rotation.x = scare.pitch; s096.root.updateMatrixWorld(true);
+      s096.head.getWorldPosition(hp);
+    }
+    s096.root.position.add(want.clone().sub(hp)); s096.root.updateMatrixWorld(true);
+  }
+  if (s096.bag) s096.bag.visible = false;
+  // violent shake
+  const k = 1 - smooth(0.9, 1.7, scare.t);
+  camera.rotateZ((Math.random() - 0.5) * 0.09 * k); camera.rotateX((Math.random() - 0.5) * 0.06 * k);
+  if (scare.t > 1.9 && !mission.ended) endMission(false, scare.reason);
 }
 function trigger096(src) {
   if (s096.state !== 'sit') return;
@@ -1911,7 +2004,7 @@ function stepFoot(dt) {
   }
   // back aboard: done, or running for your life
   const dh = Math.hypot(heli.pos.x - foot.pos.x, heli.pos.z - foot.pos.z);
-  if (dh < 4.6 && (foot.done || s096.state === 'panic' || s096.state === 'run')) exitFoot();
+  if (dh < 4.6 && !heli.ai && heli.pos.y - H(heli.pos.x, heli.pos.z) < 2 && (foot.done || s096.state === 'panic' || s096.state === 'run')) exitFoot();
 }
 function drawFootHud(g, W, Hh, d) {
   const now = performance.now() / 1000, flick = foot.gog === 'warn' && Math.sin(now * 40) > 0;
@@ -2210,7 +2303,8 @@ function adaptResolution(raw) {
 // ───────────────────────────── frame ─────────────────────────────
 let last = performance.now(), fps = 60, info = { fwdSpd: 0, agl: 0 }, prevY = heli.pos.y;
 function simulate(dt) {
-  if (!running || paused || mission.ended) return;
+  if (!running || paused || mission.ended || scare.t >= 0) return;
+  crewDecision(dt);
   avert = !!key.KeyG;
   gust.lerp(new V3((vnoise(mission.t * 0.3, 1) - 0.5) * 4, 0, (vnoise(2, mission.t * 0.3) - 0.5) * 4), dt);
   const r = stepHeli(dt); if (r) info = r;
@@ -2244,6 +2338,7 @@ function frame(now) {
 }
 function render(dt) {
   updateCamera(dt);
+  if (scare.t >= 0 && !mission.ended) { stepJumpscare(dt); viewmodel.visible = false; }
   if (rotorPivot) { rotorPivot.rotation.y -= heli.rotorRPM * 27 * dt; rotorPivot.userData.disc.material.opacity = 0.25 + heli.rotorRPM * 0.6; }
   if (tailPivot) tailPivot.rotation.x += heli.rotorRPM * 120 * dt;
   // world animation: wind, rotor wash, lights, level of detail
@@ -2326,6 +2421,7 @@ function endMission(ok, why) {
   const caught = mission.flags.caught || s096.state === 'run' || s096.state === 'panic';
   const lines = ok
     ? 'SCP-096 was hooded by MTF Nu-7 without visual contact and flown to the forward base, where it was transferred to a replacement containment cell. No further casualties.'
+    : /Hammer-1/.test(why) ? `Hammer-1 made unprotected visual contact with the face of SCP-096 at T+${Math.floor(mission.enragedAt / 60)}:${String(Math.floor(mission.enragedAt % 60)).padStart(2, '0')}.${heli.ai ? ' HAMMER 2 lifted off without them to save the aircraft and the rest of the team.' : ''} SCP-096 reached Hammer-1 seconds later. <span class="bar">████████ ███████</span>. Order 05-ΔS remains open.`
     : caught ? `Visual contact was made with the face of SCP-096 at T+${Math.floor(mission.enragedAt / 60)}:${String(Math.floor(mission.enragedAt % 60)).padStart(2, '0')}. The subject entered its distress phase and then travelled to the aircraft. HAMMER 2 is lost. <span class="bar">████████████████ ███ █████</span>. Order 05-ΔS remains open.`
       : `Recovery was not completed: ${why.toLowerCase()}. SCP-096 remains uncontained in the Kettle Range. A second recovery team is being assembled.`;
   $('#endDoc').innerHTML = `
@@ -2351,7 +2447,7 @@ window.__game = {
   get exposure() { return exposure; }, get expo() { return { main: expoMain, cam: expoCam }; },
   step(sec = 1, dt = 1 / 30) { const n = Math.round(sec / dt); for (let i = 0; i < n; i++) simulate(dt); render(dt); return this.snap(); },
   snap() { return { stage: mission.stage, obj: mission.objIdx, t: +mission.t.toFixed(1), pos: heli.pos.toArray().map((v) => +v.toFixed(1)), agl: +(heli.pos.y - H(heli.pos.x, heli.pos.z)).toFixed(1), col: +heli.col.toFixed(2), landed: heli.landed, crashed: heli.crashed, s096: s096.state, face: Math.round(faceBearing()), exposure: +exposure.toFixed(1), ended: mission.ended, bag: +mission.bag.toFixed(2), board: +mission.board.toFixed(2), fuel: Math.round(heli.fuel) }; },
-  set debugCam(v) { debugCam = v; }, play096, renderScream, renderMusic, audio, foot, startFoot, fireM4, holdHeight(on) { heli.altHold = on ? Math.max(3, heli.pos.y - H(heli.pos.x, heli.pos.z)) : null; },
+  set debugCam(v) { debugCam = v; }, play096, renderScream, renderMusic, audio, foot, startFoot, fireM4, scare, startJumpscare, holdHeight(on) { heli.altHold = on ? Math.max(3, heli.pos.y - H(heli.pos.x, heli.pos.z)) : null; },
   trigger: trigger096, setFace(b) { s096.yaw = s096.yawTo = yawForBearing(b); s096.root.rotation.y = s096.yaw; },
 };
 requestAnimationFrame(frame);
