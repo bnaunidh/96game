@@ -13,6 +13,8 @@ Site-64 has breached. You fly the UH-60M **"HAMMER 2"** for MTF Nu-7 and reconta
 
 Each site has a marked landing pad with orange smoke, and the flight HUD puts a diamond on your next target. Land on the base pad to refuel and replace losses. Progress is saved after each containment (RESUME on the title screen). Difficulty (Easy / Normal / Hard) and sound (master / music / effects / which score) are on the title screen and in the pause menu. The title screen keeps your best breach time per difficulty (reset for v2.1's six-anomaly breach).
 
+**Solo missions:** click any SCP card on the title screen to take on just that one. The others stay in their cells, you start in the air about 1.4 km out with height hold on, and each anomaly keeps its own best time. Solo runs don't touch the full-breach checkpoint. Link straight to one with `?autostart&solo=173` (or 096, 939, 106, 682, 2006).
+
 ## Play
 **Online:** https://bnaunidh.github.io/96game/
 

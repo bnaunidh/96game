@@ -63,6 +63,12 @@ canvas{display:block}
 .brand .ver{font:600 11px var(--mono);letter-spacing:.16em;color:var(--hud);border:1px solid rgba(141,255,160,.4);padding:5px 10px;margin-right:8px}
 .ent.new{border-color:#5b2ea0;background:#f6f1fb}
 .ent .nw{position:absolute;right:62px;top:9px;font:700 10px var(--sans);letter-spacing:.12em;padding:2px 6px;background:#5b2ea0;color:#fff}
+.ent[data-solo]{cursor:pointer;transition:transform .12s,box-shadow .12s,border-color .12s;padding-bottom:30px}
+.ent[data-solo]:hover,.ent[data-solo]:focus-visible{transform:translateY(-2px);box-shadow:0 6px 18px rgba(0,0,0,.18);border-color:#16140f;outline:none}
+.ent .go{position:absolute;left:11px;right:11px;bottom:8px;display:flex;justify-content:space-between;font:700 10.5px var(--mono);letter-spacing:.14em;color:#1d5b2a}
+.ent .go span{color:#6b665a;font-weight:600}
+.ent[data-solo]:hover .go{color:#0d3d18}
+.doc h3 .hint{font:italic 12px var(--serif);letter-spacing:0;text-transform:none;color:#6b665a}
 .wn{border-top:0;margin-top:0;padding-top:0}
 .wn ul{margin:0;padding-left:18px}.wn li{margin:3px 0;color:#cfe0d3}.wn li b{color:#fff}
 #pause .keys{font-size:12px;margin-top:4px}
@@ -163,14 +169,14 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
         <div class="cls">Today, 14:02 local · six anomalies uncontained</div>
         <p>A power failure at Site-64 opened every cell on the lower levels. A transport moving SCP-096 out of the area left the road and was breached. Six anomalies are now loose across the valley, <span class="bar">█████</span> km from the nearest town.</p>
         <p>MTF Nu-7 <b>“Hammer Down”</b> is to recontain all six. Each needs its own procedure, below. Recontain them in any order. The forward base can refuel the aircraft and replace losses.</p>
-        <h3>The six</h3>
+        <h3>The six <span class="hint">· click one for a solo mission</span></h3>
         <div class="ents">
-          <div class="ent"><span class="k euclid">EUCLID</span><div class="id">SCP-096</div><div class="nk">“The Shy Guy”</div><div class="pr">Never see its face, not even on the camera. Land behind it, walk in with <b>SCRAMBLE</b> goggles, hood it, fly it to base. Hills, trees and teammates hide its face. <b>If it sees you:</b> climb above 150 ft and bait it into the base cell.</div></div>
-          <div class="ent"><span class="k euclid">EUCLID</span><div class="id">SCP-173</div><div class="nk">“The Sculpture”</div><div class="pr">It moves only when nobody is looking. Keep your eyes on it while two officers carry the crate over it. <b>Blink</b> (Space) early, never when they're close.</div></div>
-          <div class="ent"><span class="k keter">KETER</span><div class="id">SCP-939</div><div class="nk">“With Many Voices”</div><div class="pr">Blind. It hunts by sound and calls out in stolen voices. Crouch, set the <b>lure</b> in the cage, get clear, then drop the door when it's inside.</div></div>
-          <div class="ent"><span class="k keter">KETER</span><div class="id">SCP-106</div><div class="nk">“The Old Man”</div><div class="pr">Walks through anything and rises up behind you. Don't let it touch you. Start the generator, arm the lure, then <b>seal</b> the chamber once it's in.</div></div>
-          <div class="ent"><span class="k keter">KETER</span><div class="id">SCP-682</div><div class="nk">“Hard-to-Destroy Reptile”</div><div class="pr">Can't be killed, hates everything alive, and it's heading for the base. Get it chasing the helicopter, <b>100–450 ft</b> up (lower and it rips your tail off), and lead it into the acid tank.</div></div>
-          <div class="ent new"><span class="k keter">KETER</span><span class="nw">NEW</span><div class="id">SCP-2006</div><div class="nk">“Too Spooky”</div><div class="pr">Wants to scare you, and turns into whichever SCP it thinks is scariest. When it shows up, look at it and <b>act scared</b> (hold F). Then run the old monster film and scream on cue: it copies the rubber-suit monster instead.</div></div>
+          <div data-solo="096" class="ent"><span class="k euclid">EUCLID</span><div class="id">SCP-096</div><div class="nk">“The Shy Guy”</div><div class="pr">Never see its face, not even on the camera. Land behind it, walk in with <b>SCRAMBLE</b> goggles, hood it, fly it to base. Hills, trees and teammates hide its face. <b>If it sees you:</b> climb above 150 ft and bait it into the base cell.</div></div>
+          <div data-solo="173" class="ent"><span class="k euclid">EUCLID</span><div class="id">SCP-173</div><div class="nk">“The Sculpture”</div><div class="pr">It moves only when nobody is looking. Keep your eyes on it while two officers carry the crate over it. <b>Blink</b> (Space) early, never when they're close.</div></div>
+          <div data-solo="939" class="ent"><span class="k keter">KETER</span><div class="id">SCP-939</div><div class="nk">“With Many Voices”</div><div class="pr">Blind. It hunts by sound and calls out in stolen voices. Crouch, set the <b>lure</b> in the cage, get clear, then drop the door when it's inside.</div></div>
+          <div data-solo="106" class="ent"><span class="k keter">KETER</span><div class="id">SCP-106</div><div class="nk">“The Old Man”</div><div class="pr">Walks through anything and rises up behind you. Don't let it touch you. Start the generator, arm the lure, then <b>seal</b> the chamber once it's in.</div></div>
+          <div data-solo="682" class="ent"><span class="k keter">KETER</span><div class="id">SCP-682</div><div class="nk">“Hard-to-Destroy Reptile”</div><div class="pr">Can't be killed, hates everything alive, and it's heading for the base. Get it chasing the helicopter, <b>100–450 ft</b> up (lower and it rips your tail off), and lead it into the acid tank.</div></div>
+          <div data-solo="2006" class="ent new"><span class="k keter">KETER</span><span class="nw">NEW</span><div class="id">SCP-2006</div><div class="nk">“Too Spooky”</div><div class="pr">Wants to scare you, and turns into whichever SCP it thinks is scariest. When it shows up, look at it and <b>act scared</b> (hold F). Then run the old monster film and scream on cue: it copies the rubber-suit monster instead.</div></div>
         </div>
       </div>
       <div class="ato">
@@ -179,6 +185,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
         <details open class="wn">
           <summary>WHAT'S NEW · v2.1</summary>
           <ul>
+            <li><b>Solo missions:</b> click any SCP card to take on just that one. You start in the air on the way in, and each has its own best time.</li>
             <li><b>SCP-2006 “Too Spooky”</b>, the sixth anomaly, loose at the old Kettle drive-in south of the base. It borrows the other escapees' shapes. Be scared of it, then show it a movie.</li>
             <li><b>SCP-096 plays fair:</b> its face can't trigger it through a ridge, tree crowns or a teammate's head. The camera panel says what's hiding it.</li>
             <li><b>SCP-173:</b> the crate team boxes it faster, so one early blink is enough.</li>

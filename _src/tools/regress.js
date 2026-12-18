@@ -1,11 +1,11 @@
-// Scripted regression for the Site-64 breach. Paste-run in the page (index.html?autostart&mute&q=low), then:
+// Scripted regression for the Site-64 breach. Paste-run in the page (index.html?autostart&mute&q=low, or &solo=<id> for a solo mission), then:
 //   await __regress.run('173')   (or '939', '106', '682', '2006', '096', 'bait')
 // Each test teleports the aircraft / player and drives the sim with __game.step. Reload between tests.
 (() => {
   const G = window.__game, H = G.H, BR = G.BR;
   const hyp = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-  const land = (x, z) => { G.heli.pos.set(x, H(x, z), z); G.heli.vel.set(0, 0, 0); G.heli.landed = true; G.heli.col = 0.2; G.heli.liftedSinceFoot = true; };
-  const fly = (x, z, agl) => { G.heli.pos.set(x, H(x, z) + agl, z); G.heli.vel.set(0, 0, 0); G.heli.landed = false; G.heli.col = 0.55; };
+  const land = (x, z) => { G.heli.pos.set(x, H(x, z), z); G.heli.vel.set(0, 0, 0); G.heli.landed = true; G.heli.col = 0.2; G.heli.liftedSinceFoot = true; G.heli.altHold = null; G.heli.hover = false; };
+  const fly = (x, z, agl) => { G.heli.pos.set(x, H(x, z) + agl, z); G.heli.vel.set(0, 0, 0); G.heli.landed = false; G.heli.col = 0.55; G.heli.altHold = null; };
   const aim = (p, h = 1.1) => { const c = G.camera.position, f = G.foot; const dx = p.x - c.x, dz = p.z - c.z; f.yaw = Math.atan2(-dx, -dz); f.pitch = Math.atan2(p.y + h - c.y, Math.hypot(dx, dz)); };
   const put = (p, dx = 0, dz = 0) => { G.foot.pos.set(p.x + dx, 0, p.z + dz); G.foot.pos.y = H(G.foot.pos.x, G.foot.pos.z); };
   const T = {

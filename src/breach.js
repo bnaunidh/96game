@@ -1040,7 +1040,7 @@ export function createBreach(C) {
   lzAt(o2006, 12, 78, 'The old drive-in, orange smoke behind the projection booth. Something down there keeps changing shape. Land on the pad.');
   function stepLZ(dt) {
     for (const z of lzs) {
-      const on = z.op.state !== 'contained';
+      const on = z.op.state !== 'contained' && !z.op.off;
       z.ring.visible = z.hm.visible = z.can.visible = on;
       z.puffs.forEach((sp, i) => {
         sp.visible = on; if (!on) return;
@@ -1069,17 +1069,18 @@ export function createBreach(C) {
     entities: { statue, beast, oldman, lizard, crate, rubber, forms: FORMS },
     step(dt) {
       beacons.forEach((b, i) => { b.visible = ((C.t() * 1.6 + i * 0.37) % 1) < 0.45; });
-      step939(dt); step106(dt); step682(dt); step2006(dt); stepLZ(dt);
+      if (!o939.off) step939(dt); if (!o106.off) step106(dt); if (!o682.off) step682(dt); if (!o2006.off) step2006(dt); stepLZ(dt);
       // far-off sites: skip their hundreds of small meshes entirely
       const cp = camera.position;
       for (const [g, c, r] of [[yard, S.S173, 2600], [pump, S.S939, 1800], [annex, S.S106, 2200], [tankG, S.BASIN, 3200], [drive, S.S2006, 2200]]) g.visible = Math.hypot(cp.x - c.x, cp.z - c.z) < r;
-      beast.visible = Math.hypot(cp.x - beast.position.x, cp.z - beast.position.z) < 1500;
-      statue.visible = Math.hypot(cp.x - statue.position.x, cp.z - statue.position.z) < 1800;
+      beast.visible = !o939.off && Math.hypot(cp.x - beast.position.x, cp.z - beast.position.z) < 1500;
+      statue.visible = !o173.off && Math.hypot(cp.x - statue.position.x, cp.z - statue.position.z) < 1800;
+      lizard.visible = !o682.off;
       if (o173.state === 'contained' && !(foot.active && foot.op === o173)) poseBearers(dt);
     },
     // a landed helicopter inside one of the ground sites: which op does it start?
     landedAt(pos) {
-      for (const o of [o173, o939, o106, o2006]) if (o.state !== 'contained' && hyp(pos, o.site) < o.lzR) {
+      for (const o of [o173, o939, o106, o2006]) if (!o.off && o.state !== 'contained' && hyp(pos, o.site) < o.lzR) {
         if (o === o173 && hyp(pos, statue.position) < 60) return { msg: 'Too close to it. Lift and set down at least sixty metres from the statue.' };
         if (o === o173 && t173.lost) { t173.lost = false; t173.bearers.forEach((m) => { m.alive = true; m.fall = 0; m.g.rotation.x = 0; }); }
         return { op: o };
@@ -1088,16 +1089,17 @@ export function createBreach(C) {
     },
     hunting() { return (t939.st === 'hunt') || (t106.st === 'stalk' && foot.active && foot.op === o106 && hyp(t106.pos, foot.pos) < 30) || t682.st === 'chase' || (t173.moving && foot.op === o173) || t2006.st === 'rage'; },
     cueTarget(p) {
-      if (t682.st !== 'dormant' && o682.state !== 'contained' && hyp(p, lizard.position) < 2500) return lizard.position;
+      if (!o682.off && t682.st !== 'dormant' && o682.state !== 'contained' && hyp(p, lizard.position) < 2500) return lizard.position;
       const n = this.nearestFor(p); return n && n.d < 3000 ? (n.op === o173 ? statue.position : n.op === o939 ? CAGE : n.op === o106 ? CH : n.op === o2006 ? (t2006.st === 'rubber' ? rubber.position : SCREEN_C) : n.pos) : null;
     },
     nearestFor(p) {
       let best = null, bd = Infinity;
-      for (const o of ops) { if (o.state === 'contained') continue; const t = o.target(), d = hyp(p, t.pos); if (d < bd) { bd = d; best = { op: o, pos: t.pos, label: t.label, d }; } }
+      for (const o of ops) { if (o.state === 'contained' || o.off) continue; const t = o.target(), d = hyp(p, t.pos); if (d < bd) { bd = d; best = { op: o, pos: t.pos, label: t.label, d }; } }
       return best;
     },
     mapMarks(mark) {
       for (const o of ops) {
+        if (o.off) continue;
         const col = o.state === 'contained' ? '#8dffa0' : '#ff4a3d';
         const p = o === o682 ? lizard.position : o === o173 ? statue.position : o.site;
         mark(p.x, p.z, col, o.state === 'contained' ? `${o.id} ✓` : o.id, 3.5);
@@ -1105,7 +1107,9 @@ export function createBreach(C) {
       }
       if (t939.pingT > 0 && t939.lastPing) mark(t939.lastPing.x, t939.lastPing.z, `rgba(255,180,70,${t939.pingT / 10})`, 'voice', 2.5);
     },
-    heliWarn(warn) { o682.heliWarn(warn); },
+    heliWarn(warn) { if (!o682.off) o682.heliWarn(warn); },
+    // a solo mission: only this one is loose; the rest stay in their cells (switched off and hidden)
+    setSolo(id) { for (const o of ops) o.off = o.id !== id; },
     t173, t939, t106, t682, t2006, film, seen173, dropDoor, CAGE, GEN, CON, LEV, CH, BOOTH_DOOR, TR_DOOR, WATCH, SCREEN_C,
     restore(ids) {
       for (const id of ids) {

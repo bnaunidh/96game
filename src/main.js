@@ -1835,10 +1835,10 @@ let objHtml = '';
 function renderObj(force) {
   const el = $('#objl'); if (!el || !BR) return;
   const d2 = (p) => Math.hypot(p.x - heli.pos.x, p.z - heli.pos.z);
-  const rows = [{ id: '096', name: 'SCP-096', cls: 'Euclid', st: s096.state === 'contained' ? 'contained' : ['panic', 'run'].includes(s096.state) ? 'enraged' : mission.stage === 'team' || mission.stage === 'pickup' || mission.stage === 'rtb' ? 'active' : 'loose', p: s096.root.position },
-    ...BR.ops.map((o) => ({ id: o.id, name: o.name, cls: o.cls, st: o.state === 'contained' ? 'contained' : o.id === '682' && BR.t682.st !== 'dormant' ? (BR.t682.st === 'chase' ? 'following' : 'moving') : o.state, p: o.target().pos }))];
+  const rows = [...[{ id: '096', name: 'SCP-096', cls: 'Euclid', st: s096.state === 'contained' ? 'contained' : ['panic', 'run'].includes(s096.state) ? 'enraged' : mission.stage === 'team' || mission.stage === 'pickup' || mission.stage === 'rtb' ? 'active' : 'loose', p: s096.root.position },
+    ...BR.ops.map((o) => ({ id: o.id, name: o.name, cls: o.cls, st: o.state === 'contained' ? 'contained' : o.id === '682' && BR.t682.st !== 'dormant' ? (BR.t682.st === 'chase' ? 'following' : 'moving') : o.state, p: o.target().pos }))]].filter((r) => activeIds().includes(r.id));
   const lab = { contained: 'CONTAINED', active: 'IN PROGRESS', loose: '', enraged: 'ENRAGED', following: 'FOLLOWING YOU', moving: 'ON THE MOVE' };
-  let html = `<div class="bbh"><span>SITE-64 BREACH</span><b>${containedCount()}/${NTOT}</b></div>`;
+  let html = `<div class="bbh"><span>${mission.solo ? 'SOLO MISSION' : 'SITE-64 BREACH'}</span><b>${containedCount()}/${tot()}</b></div>`;
   html += `<div class="chips">${rows.map((r) => `<div class="chip ${r.st}" title="${r.name}"><b>${r.id}</b><em>${r.st === 'contained' ? '✓' : r.st === 'loose' ? (d2(r.p) / 1000).toFixed(1) + 'k' : ({ active: 'NOW', enraged: '!!', following: 'LURE', moving: 'MOVE' })[r.st] || ''}</em></div>`).join('')}</div>`;
   // what to do now
   let title = '', steps = [], idx = 0, warn = false;
@@ -1899,7 +1899,8 @@ function drawMap(x0, y0, size) {
   }
   const mark = (x, z, col, label, r = 4) => { const [a, b] = P(x, z); g.fillStyle = col; g.beginPath(); g.arc(a, b, r, 0, 7); g.fill(); if (label) { g.fillStyle = '#fff'; g.font = `${10 * HDPR}px ${MONO}`; g.fillText(label, a + 6, b + 3); } };
   mark(FOB.x, FOB.z, '#9fd4ff', 'BASE', 4);
-  if (s096.state === 'contained') mark(FOB_CELL.x - 120, FOB_CELL.z, '#8dffa0', '096 ✓', 3.5);
+  if (!activeIds().includes('096')) { /* not in this mission */ }
+  else if (s096.state === 'contained') mark(FOB_CELL.x - 120, FOB_CELL.z, '#8dffa0', '096 ✓', 3.5);
   else if (s096.state !== 'loaded') { const p = s096.root.position; mark(p.x, p.z, '#ff4a3d', s096.state === 'bagged' ? '096 (bagged)' : '096', 4); }
   BR.mapMarks(mark);
   for (const m of team) if (m.state !== 'aboard') mark(m.pos.x, m.pos.z, '#8dffa0', null, 2.2);
@@ -1964,7 +1965,7 @@ function drawHud(fwdSpeed, vs, agl) {
   if (heli.altHold !== null) { g.save(); g.fillStyle = '#9fd4ff'; g.font = `600 ${11 * d}px ${MONO}`; g.fillText(heli.altHold < 1.5 ? 'HOLD ▼ LAND' : `HOLD ${Math.round(heli.altHold * FT)}`, cx + 222 * d, cy - 26 * d); g.restore(); }
   g.fillText(heli.landed ? 'WOW · ON GROUND' : '', bx + 24 * d, by + 72 * d);
   const aboard = team.filter((m) => m.state === 'aboard').length;
-  g.fillText(`CABIN ${aboard} OPS${s096.state === 'loaded' ? ' + SCP-096' : ''} · ${containedCount()}/${NTOT} CONTAINED`, bx + 24 * d, by + 92 * d);
+  g.fillText(`CABIN ${aboard} OPS${s096.state === 'loaded' ? ' + SCP-096' : ''} · ${containedCount()}/${tot()} CONTAINED`, bx + 24 * d, by + 92 * d);
   // distance to the current point of interest
   const nav = navGoal(), goal = nav.pos;
   const gd = Math.hypot(goal.x - heli.pos.x, goal.z - heli.pos.z), gb = bearingOf(goal.x - heli.pos.x, goal.z - heli.pos.z);
@@ -2721,7 +2722,8 @@ function stepMission(dt, info) {
 // ───────────────────────────── the breach: progress, checkpoints ─────────────────────────────
 const ALL_IDS = ['096', '173', '939', '106', '682', '2006'];
 const NTOT = ALL_IDS.length, NWORD = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven'][NTOT];
-const containedIds = () => ALL_IDS.filter((id) => id === '096' ? s096.state === 'contained' : BR.byId[id].state === 'contained');
+const activeIds = () => (mission.solo ? [mission.solo] : ALL_IDS), tot = () => activeIds().length;   // solo mission: just the one
+const containedIds = () => activeIds().filter((id) => id === '096' ? s096.state === 'contained' : BR.byId[id].state === 'contained');
 const containedCount = () => containedIds().length;
 function navGoal() {
   if (mission.stage === 'rtb' || heli.fuel < 240) return { pos: FOB, label: 'BASE' };
@@ -2748,6 +2750,11 @@ function contain096(enraged) {
 }
 function contained(op) {
   const n = containedCount(); REC.contained++; saveRec();
+  if (mission.solo) {
+    sfx('switch', 0.6); renderObj(true);
+    radio(`${op.name || 'It'} is contained. That's the job, HAMMER. Bring everyone home.`, 'OVERWATCH', 'crew', 5);
+    setTimeout(() => endMission(true, `${op.name || 'SCP'} contained`), 8000); return;
+  }
   try { localStorage.setItem('scpg-breach', JSON.stringify({ ids: containedIds(), t: Math.round(mission.t), deaths: mission.deaths || 0 })); } catch (e) { /* storage blocked */ }
   sfx('switch', 0.6); renderObj(true);
   if (n >= NTOT) { radio(`All ${NWORD} recontained. Site-64 is secure. Bring everyone home, HAMMER.`, 'OVERWATCH', 'crew', 6); setTimeout(() => endMission(true, 'Site-64 breach contained'), 9000); }
@@ -2755,13 +2762,15 @@ function contained(op) {
 }
 // service record: best full-breach time per difficulty, lifetime containments
 const REC = (() => { try { return Object.assign({ best: {}, contained: 0, runs: 0, wins: 0, deaths: 0 }, JSON.parse(localStorage.getItem('scpg-record') || '{}')); } catch (e) { return { best: {}, contained: 0, runs: 0, wins: 0, deaths: 0 }; } })();
-if (REC.v !== 2) { REC.best = {}; REC.v = 2; }   // v2 = the six-anomaly breach; five-anomaly times aren't comparable
+if (REC.v !== 2) { REC.best = {}; REC.v = 2; }
+REC.solo = REC.solo || {};   // best solo time per anomaly (any difficulty, the difficulty is kept with it)   // v2 = the six-anomaly breach; five-anomaly times aren't comparable
 const saveRec = () => { try { localStorage.setItem('scpg-record', JSON.stringify(REC)); } catch (e) { /* storage blocked */ } };
 function renderRecord() {
   const el = $('#record'); if (!el) return;
   const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
   const row = (k, n) => { const b = REC.best[k]; return `<tr><td>${n}</td><td>${b ? fmt(b.t) : '—'}</td><td>${b ? b.g : ''}</td></tr>`; };
-  el.innerHTML = REC.runs ? `<table><tr><th>BEST BREACH</th><th>TIME</th><th>RATING</th></tr>${row('easy', 'Easy')}${row('normal', 'Normal')}${row('hard', 'Hard')}</table>
+  const solo = ALL_IDS.filter((id) => REC.solo[id]).map((id) => `${id} ${fmt(REC.solo[id].t)}`).join(' · ');
+  el.innerHTML = REC.runs ? `<table><tr><th>BEST BREACH</th><th>TIME</th><th>RATING</th></tr>${row('easy', 'Easy')}${row('normal', 'Normal')}${row('hard', 'Hard')}</table>${solo ? `<div class="tot">Solo bests: ${solo}</div>` : ''}
     <div class="tot">${REC.contained} anomal${REC.contained === 1 ? 'y' : 'ies'} contained · ${REC.wins} of ${REC.runs} operation${REC.runs === 1 ? '' : 's'} completed</div>` : '<div class="tot">No operations on record yet.</div>';
 }
 renderRecord();
@@ -3014,42 +3023,79 @@ $('#restart2').onclick = () => { const u = new URL(location.href); u.searchParam
 async function start(opts = {}) {
   $('#title').classList.add('hidden'); $('#obj').classList.remove('hidden');
   if (opts.resume) { const c = loadCheckpoint(); if (c) { BR.restore(c.ids.filter((i) => i !== '096')); if (c.ids.includes('096')) { s096.state = 'contained'; s096.root.visible = false; mission.stage = 'done'; mission.objIdx = 7; } mission.deaths = c.deaths || 0; mission.resumed = c.ids.length; mission.t = c.t || 0; } }
+  else if (opts.solo && ALL_IDS.includes(opts.solo)) setupSolo(opts.solo);
   else { try { localStorage.removeItem('scpg-breach'); } catch (e) { /* storage blocked */ } }
   await startAudio(!!opts.mute);
   running = true; mission.diffUsed = SND.diff; renderObj(true);
-  if (mission.resumed) radio(`HAMMER 2, Overwatch. Picking up where we left off: ${mission.resumed} of 5 contained. Cleared off the pad.`, 'OVERWATCH');
+  if (mission.solo) soloRadio(mission.solo);
+  else if (mission.resumed) radio(`HAMMER 2, Overwatch. Picking up where we left off: ${mission.resumed} of ${NTOT} contained. Cleared off the pad.`, 'OVERWATCH');
   else {
     radio('HAMMER 2, Overwatch. Site-64 has breached. Six anomalies are loose in the Kettle Range. Six Nu-7 aboard. You are cleared off the pad.', 'OVERWATCH');
     radio('Every one of them on your map. Any order you like. Land at the base any time for fuel.', 'OVERWATCH', '', 5);
   }
-  radio('Collective up (Shift) to lift. H gives you hover hold, V holds your height.', 'CREW CHIEF', 'crew', 9);
-  radio('And remember the 096 rule. Nobody looks at its face. Not with your eyes, not on the camera.', 'HAMMER ACTUAL', '', 13);
+  if (!mission.solo) radio('Collective up (Shift) to lift. H gives you hover hold, V holds your height.', 'CREW CHIEF', 'crew', 9);
+  if (activeIds().includes('096')) radio('And remember the 096 rule. Nobody looks at its face. Not with your eyes, not on the camera.', 'HAMMER ACTUAL', '', 13);
   if (audio.ctx) setTimeout(() => sfx('thunder', 0.25), 15000);
 }
 $('#go').onclick = () => start();
+// ── solo missions: one anomaly, the rest stay in their cells. You start in the air on the way in. ──
+function setupSolo(id) {
+  mission.solo = id; BR.setSolo(id);
+  if (id !== '096') { s096.state = 'contained'; s096.root.visible = false; mission.stage = 'done'; mission.objIdx = 7; }
+  const goal = id === '096' ? TGT : id === '682' ? BR.entities.lizard.position : BR.byId[id].lz;
+  // come in from the base side, about 1.4 km out, high enough to clear the trees, nose on the target
+  const dx = FOB.x - goal.x, dz = FOB.z - goal.z, d = Math.hypot(dx, dz) || 1, r = Math.min(1400, d - 50);
+  let x = goal.x + dx / d * r, z = goal.z + dz / d * r; if (id === '096') { x = TGT.x + 30; z = TGT.z + 1500; }
+  const agl = 110; heli.pos.set(x, H(x, z) + agl, z); heli.vel.set(0, 0, 0); heli.landed = false; heli.landedTime = 0; heli.liftedSinceFoot = true;
+  heli.yaw = Math.atan2(-(goal.x - x), -(goal.z - z)); heli.pitch = 0; heli.roll = 0; heli.col = 0.55; heli.altHold = agl; heli.hover = true; heli.rotorRPM = 1;
+  if (id === '096') mission.stage = 'transit';
+}
+function soloRadio(id) {
+  const lines = {
+    '096': ['HAMMER 2, Overwatch. Solo tasking: SCP-096, at the wreck dead ahead. Hover and height hold are on. Your controls.', 'Find which way its face points before you get close, then land behind it.'],
+    '173': ['HAMMER 2, Overwatch. Solo tasking: SCP-173 in the Site-64 yard ahead. Hold is on. Your controls.', 'Land on the pad with the orange smoke. Then nobody takes their eyes off it.'],
+    '939': ['HAMMER 2, Overwatch. Solo tasking: SCP-939 at the pump station ahead. Hold is on. Your controls.', 'The pad by the orange smoke is tight. Once you\'re on foot, keep it quiet.'],
+    '106': ['HAMMER 2, Overwatch. Solo tasking: SCP-106 at Annex C ahead. Hold is on. Your controls.', 'Land at the orange smoke. The chamber is set up; you power it and lure it in.'],
+    '682': ['HAMMER 2, Overwatch. Solo tasking: SCP-682. Its lair is ahead in the hills. Hold is on. Your controls.', 'Wake it, keep it chasing you between 100 and 450 feet, and lead it to the acid tank. Stay high.'],
+    '2006': ['HAMMER 2, Overwatch. Solo tasking: SCP-2006 at the old drive-in ahead. Hold is on. Your controls.', 'Land at the orange smoke. When it shows itself, be scared. Really scared.'],
+  }[id];
+  radio(lines[0], 'OVERWATCH'); radio(lines[1], 'HAMMER ACTUAL', '', 5);
+  radio('Height hold (V) is keeping us up. Shift and Ctrl move it; take it to zero to land.', 'CREW CHIEF', 'crew', 10);
+}
+// the title-screen dossier: click a card for a solo mission against that one
+document.querySelectorAll('.ent[data-solo]').forEach((el) => {
+  const id = el.dataset.solo, b = REC.solo[id], fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+  const go = document.createElement('div'); go.className = 'go'; go.innerHTML = `▶ SOLO MISSION${b ? `<span>BEST ${fmt(b.t)}</span>` : ''}`; el.appendChild(go);
+  el.tabIndex = 0; el.setAttribute('role', 'button'); el.setAttribute('aria-label', `Solo mission: SCP-${id}`);
+  const play = () => { if ($('#go').disabled) { loadEl.textContent = 'Still loading. One moment…'; return; } start({ solo: id }); };
+  el.onclick = play; el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); play(); } };
+});
 { const cp = loadCheckpoint(), b = $('#resume0'); if (b && cp) { b.classList.remove('hidden'); b.querySelector('span').textContent = `${cp.ids.length}/${NTOT} contained`; b.onclick = () => start({ resume: true }); } }
 { const gs = $('#gfx'); if (gs) { gs.value = GFX; gs.onchange = () => { try { localStorage.setItem('hd-gfx', gs.value); } catch (e) { /* storage blocked */ } const u = new URL(location.href); u.searchParams.set('q', gs.value); location.href = u.toString(); }; } }
 $('#go').disabled = false; $('#go').textContent = loadCheckpoint() ? 'NEW OPERATION' : 'BEGIN OPERATION'; if (loadCheckpoint()) $('#go').classList.add('ghost'); loadEl.textContent = 'Ready. Headphones recommended.';
 
 function grade() {
   if (!mission.flags.success) return '—';
-  let sc = 100 - heli.maxExpo * 0.3 - (mission.deaths || 0) * 6 - (mission.flags.enragedContain ? 15 : 0) - (mission.inWedge ? 8 : 0) - Math.max(0, mission.t - 1500) / 60;
+  let sc = 100 - heli.maxExpo * 0.3 - (mission.deaths || 0) * 6 - (mission.flags.enragedContain ? 15 : 0) - (mission.inWedge ? 8 : 0) - Math.max(0, mission.t - (mission.solo ? 420 : 1500)) / (mission.solo ? 20 : 60);
   return sc > 90 ? 'A' : sc > 76 ? 'B' : sc > 58 ? 'C' : 'D';
 }
 function endMission(ok, why) {
   if (mission.ended) return; mission.ended = true; mission.flags.success = ok; running = true;
   REC.runs++; if (ok) REC.wins++; else if (mission.flags.caught || heli.crashed) REC.deaths++;
-  if (ok && !mission.diffMixed && !mission.resumed) { const k = SND.diff || 'normal', b = REC.best[k]; if (!b || mission.t < b.t) { REC.best[k] = { t: Math.round(mission.t), g: grade() }; mission.flags.record = true; } }
+  if (ok && mission.solo && !mission.diffMixed) { const b = REC.solo[mission.solo]; if (!b || mission.t < b.t) { REC.solo[mission.solo] = { t: Math.round(mission.t), g: grade(), d: SND.diff || 'normal' }; mission.flags.record = true; } }
+  else if (ok && !mission.diffMixed && !mission.resumed) { const k = SND.diff || 'normal', b = REC.best[k]; if (!b || mission.t < b.t) { REC.best[k] = { t: Math.round(mission.t), g: grade() }; mission.flags.record = true; } }
   saveRec();
   if (ok) { try { localStorage.removeItem('scpg-breach'); } catch (e) { /* storage blocked */ } }
   const mm = Math.floor(mission.t / 60), ss = String(Math.floor(mission.t % 60)).padStart(2, '0');
   const ids = containedIds(), n = ids.length;
-  const rows = [['096', 'SCP-096', 'Euclid', s096.state === 'contained' ? (mission.flags.enragedContain ? 'Contained (baited into the base cell while enraged)' : 'Contained, hooded') : ['panic', 'run'].includes(s096.state) ? 'Enraged, loose' : 'Loose'],
-    ...BR.ops.map((o) => [o.id, o.name, o.cls, o.state === 'contained' ? 'Contained' : 'Loose'])];
-  const lines = ok
+  const rows = [...[['096', 'SCP-096', 'Euclid', s096.state === 'contained' ? (mission.flags.enragedContain ? 'Contained (baited into the base cell while enraged)' : 'Contained, hooded') : ['panic', 'run'].includes(s096.state) ? 'Enraged, loose' : 'Loose'],
+    ...BR.ops.map((o) => [o.id, o.name, o.cls, o.state === 'contained' ? 'Contained' : 'Loose'])]].filter((r) => activeIds().includes(r[0]));
+  const soloName = mission.solo && rows[0] ? rows[0][1] : '';
+  const lines = mission.solo ? (ok ? `${soloName} was recontained by MTF Nu-7 “Hammer Down” in ${mm}:${ss}. ${mission.deaths ? `${mission.deaths} personnel were lost.` : 'No personnel were lost.'}` : `The operation ended at T+${mm}:${ss}: ${why}. ${soloName} is still loose.`)
+    : ok
     ? `All ${NWORD} anomalies that escaped Site-64 were recontained by MTF Nu-7 “Hammer Down” in ${mm} minute${mm === 1 ? '' : 's'}. ${mission.deaths ? `${mission.deaths} personnel were lost.` : 'No personnel were lost.'} Site-64 is secure.`
-    : `The operation ended at T+${mm}:${ss}: ${why}. ${n} of ${NTOT} anomalies had been recontained.${n && n < NTOT ? ' Their containment holds; you can resume from this checkpoint.' : ''} <span class="bar">████████ ███████</span>.`;
-  const cp = !ok && loadCheckpoint();
+    : `The operation ended at T+${mm}:${ss}: ${why}. ${n} of ${tot()} anomalies had been recontained.${n && n < tot() ? ' Their containment holds; you can resume from this checkpoint.' : ''} <span class="bar">████████ ███████</span>.`;
+  const cp = !ok && !mission.solo && loadCheckpoint();
   const TIPS = [[/2006/, 'Every time SCP-2006 shows itself, turn to face it and hold F. Never shoot it, and never leave it waiting.'],
     [/173/, 'Blink (Space) while the crate team is far from it. Never let your eyes run out while they are close.'],
     [/939/, 'Crouch (C) anywhere within 80 m of it, and never run or shoot. If it hunts you, get back beside the rotor.'],
@@ -3065,24 +3111,26 @@ function endMission(ok, why) {
   $('#endDoc').innerHTML = `
     <div class="hdr"><svg width="40" height="40" viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#16140f" stroke-width="7"/><circle cx="50" cy="50" r="17" fill="none" stroke="#16140f" stroke-width="7"/></svg>
     <div><div class="t">SCP FOUNDATION · INCIDENT REPORT 64-B</div><div class="s">SITE-64 CONTAINMENT BREACH · MTF NU-7 “HAMMER DOWN”</div></div></div>
-    <div class="res" style="color:${ok ? '#1d5b2a' : '#a32018'}">${ok ? 'BREACH CONTAINED' : 'OPERATION FAILED'}${mission.flags.record ? ' <span class="rec">NEW BEST TIME</span>' : ''}</div>
+    <div class="res" style="color:${ok ? '#1d5b2a' : '#a32018'}">${ok ? (mission.solo ? `${soloName} CONTAINED` : 'BREACH CONTAINED') : 'OPERATION FAILED'}${mission.flags.record ? ' <span class="rec">NEW BEST TIME</span>' : ''}</div>
     <p>${lines}</p>
     ${tip ? `<div class="tip"><b>NEXT TIME</b> ${tip}</div>` : ''}
     <table class="ents">${rows.map(([id, nm, cl, st]) => `<tr class="${st.startsWith('Contained') ? 'ok' : 'no'}"><td>${nm}</td><td>${cl}</td><td>${st}</td></tr>`).join('')}</table>
     <table>
       <tr><td>Outcome</td><td>${why}</td></tr>
       <tr><td>Mission time</td><td>${mm}:${ss}</td></tr>
-      <tr><td>Contained</td><td>${n} of ${NTOT}</td></tr>
+      <tr><td>Mission</td><td>${mission.solo ? `Solo · ${soloName}` : 'Full breach'}</td></tr>
+      <tr><td>Contained</td><td>${n} of ${tot()}</td></tr>
       <tr><td>Casualties</td><td>${mission.deaths ? mission.deaths + ' killed' : 'none'}</td></tr>
       <tr><td>Peak face exposure (096)</td><td>${Math.round(heli.maxExpo)}%</td></tr>
       <tr><td>Difficulty</td><td>${({ easy: 'Easy', normal: 'Normal', hard: 'Hard' })[SND.diff] || 'Normal'}${mission.diffMixed ? ' (changed mid-operation)' : ''}</td></tr>
       <tr><td>Crew rating</td><td>${grade()}</td></tr>
     </table>
-    <div class="btns">${cp ? `<button class="btn" id="endResume">RESUME · ${cp.ids.length}/${NTOT} KEPT</button>` : ''}<button class="btn ghost" id="endNew">${ok ? 'FLY AGAIN' : 'NEW OPERATION'}</button></div>`;
+    <div class="btns">${cp ? `<button class="btn" id="endResume">RESUME · ${cp.ids.length}/${NTOT} KEPT</button>` : ''}${mission.solo ? `<button class="btn" id="endSolo">${ok ? 'FLY IT AGAIN' : 'TRY AGAIN'}</button>` : ''}<button class="btn ghost" id="endNew">${mission.solo ? 'BACK TO TITLE' : ok ? 'FLY AGAIN' : 'NEW OPERATION'}</button></div>`;
   setTimeout(() => {
     $('#end').classList.remove('hidden'); if (audio.ctx) ctxSuspend();
     const r = $('#endResume'); if (r) r.onclick = () => { const u = new URL(location.href); u.searchParams.set('resume', '1'); u.searchParams.delete('autostart'); location.href = u.toString(); };
-    $('#endNew').onclick = () => { try { localStorage.removeItem('scpg-breach'); } catch (e) { /* storage blocked */ } const u = new URL(location.href); u.searchParams.delete('resume'); location.href = u.toString(); };
+    const sb = $('#endSolo'); if (sb) sb.onclick = () => { const u = new URL(location.href); u.searchParams.set('solo', mission.solo); u.searchParams.set('autostart', ''); u.searchParams.delete('resume'); location.href = u.toString(); };
+    $('#endNew').onclick = () => { if (!mission.solo) { try { localStorage.removeItem('scpg-breach'); } catch (e) { /* storage blocked */ } } const u = new URL(location.href); u.searchParams.delete('resume'); u.searchParams.delete('solo'); u.searchParams.delete('autostart'); location.href = u.toString(); };
   }, ok ? 1500 : 400);
 }
 
@@ -3098,5 +3146,5 @@ window.__game = {
   trigger: trigger096, setFace(b) { s096.yaw = s096.yawTo = yawForBearing(b); s096.root.rotation.y = s096.yaw; },
 };
 requestAnimationFrame(frame);
-if (QS.has('autostart')) start({ mute: QS.has('mute'), resume: QS.has('resume') });
+if (QS.has('autostart')) start({ mute: QS.has('mute'), resume: QS.has('resume'), solo: QS.get('solo') });
 else if (QS.has('resume') && loadCheckpoint()) { const b = $('#resume0'); if (b) b.classList.add('pulse'); }
