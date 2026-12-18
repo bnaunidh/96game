@@ -17,7 +17,6 @@
 | SCP-106 | ThatJamGuy | https://sketchfab.com/3d-models/21296abb0a224acea2bce6cdd6005289 |
 | SCP-939 | ThatJamGuy | https://sketchfab.com/3d-models/1b99ae814fad47ebb558076e8b5beb49 |
 | Scp 682 | cg097 | https://sketchfab.com/3d-models/effff1cd246542919a0aad70eaad8bc5 |
-| SCP 173 Box (SCP Containment Breach) | SCPGames | https://sketchfab.com/3d-models/48ecf48e25884d11876d58cd35f8f4b7 |
 | US Army UH-60M Black Hawk low poly | Yi Tsung Lee (@WTigerTw) | https://sketchfab.com/3d-models/854bf0feee5b42dc92ac5329976f7942 |
 
 Changes: re-materialed the UH-60 (its spec-gloss material is no longer supported by three.js), lowered the guards' arms from the T-pose, scaled everything to real size. Trees, the wrecked transport, the forward base and the terrain are generated in code.

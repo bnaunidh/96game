@@ -10,7 +10,7 @@ Site-64 has breached. You fly the UH-60M **"HAMMER 2"** for MTF Nu-7 and reconta
 | **SCP-106** | Rises up behind you; don't let it touch you. Start the generator, arm the lure, seal the chamber once it walks in. Rounds drive it under for a while. |
 | **SCP-682** | Caught from the air: get it chasing you at 100–450 ft, lead it into the acid tank. Too low and it tears your tail off; ignore it and it walks into the base. |
 
-Land on the base pad to refuel and replace losses. Progress is saved after each containment (RESUME on the title screen). Sound settings (master / music / effects / which score) are on the title screen and in the pause menu.
+Each site has a marked landing pad with orange smoke, and the flight HUD puts a diamond on your next target. Land on the base pad to refuel and replace losses. Progress is saved after each containment (RESUME on the title screen). Difficulty (Easy / Normal / Hard) and sound (master / music / effects / which score) are on the title screen and in the pause menu. The title screen keeps your best breach time per difficulty.
 
 ## Play
 **Online:** https://bnaunidh.github.io/96game/
@@ -44,4 +44,4 @@ Land on the base pad to refuel and replace losses. Progress is saved after each 
 ## Files
 `index.html` (title screen, HUD shell), `src/main.js` (flight, SCP-096, HUD, audio), `src/breach.js` (SCP-173, 939, 106, 682 and their sites), `assets/` (models, textures, sounds), `vendor/` (three.js). Credits and licences: **CREDITS.md**.
 
-Testing hooks: `index.html?autostart&mute` starts muted (`&resume=1` from the checkpoint); `window.__game.step(seconds)` advances the sim headless; `__game.BR` is the breach (ops, entities); `__game.startFootOp('173')` drops you on foot.
+Testing hooks: `index.html?autostart&mute` starts muted (`&resume=1` from the checkpoint); `window.__game.step(seconds)` advances the sim headless; `__game.BR` is the breach (ops, entities); `__game.startFootOp('173')` drops you on foot. Full scripted regression: load `_src/tools/regress.js` in the page and `await __regress.run('173' | '939' | '106' | '682' | '096' | 'bait')`.

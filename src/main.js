@@ -92,7 +92,7 @@ scene.add(sun, sun.target);
 const SUN_DIR = new V3(-0.45, 0.62, 0.35).normalize();      // replaced by the sun found in the sky photo
 
 // ───────────────────────────── loading ─────────────────────────────
-const loadEl = $('#load'); let loaded = 0; const TOTAL = 20;
+const loadEl = $('#load'); let loaded = 0; const TOTAL = 19;
 const tick = (what) => { loaded++; loadEl.textContent = `loading ${what} … ${loaded}/${TOTAL}`; };
 const gltfL = new GLTFLoader(), texL = new THREE.TextureLoader();
 const glb = (n) => gltfL.loadAsync(`./assets/models/${n}.glb`).then((g) => { tick(n); return g; });
@@ -100,8 +100,8 @@ const tex = (p, srgb = true) => texL.loadAsync(p).then((t) => { t.wrapS = t.wrap
 const hdr = new RGBELoader().setDataType(THREE.FloatType).loadAsync('./assets/hdri/kloofendal_28d_misty_puresky_2k.hdr').then((t) => { tick('sky'); return t; });
 const TX = './assets/textures/';
 
-const [gHeli, g096, gGuard, gHaz, g173, g106, g939, g682, gCrate, tFloor, tRock, tDirt, tFloorN, tSky, tMeadow, tMeadowN, tCliff, tCliffN, tSnow] = await Promise.all([
-  glb('uh60'), glb('scp-096'), glb('guard'), glb('hazmat'), glb('scp-173'), glb('scp-106'), glb('scp-939'), glb('scp-682'), glb('crate-173'),
+const [gHeli, g096, gGuard, gHaz, g173, g106, g939, g682, tFloor, tRock, tDirt, tFloorN, tSky, tMeadow, tMeadowN, tCliff, tCliffN, tSnow] = await Promise.all([
+  glb('uh60'), glb('scp-096'), glb('guard'), glb('hazmat'), glb('scp-173'), glb('scp-106'), glb('scp-939'), glb('scp-682'),
   tex(TX + 'forest_floor/forest_floor_diff_2k.jpg'), tex(TX + 'rock_face_03/rock_face_03_diff_2k.jpg'),
   tex(TX + 'burned_ground_01/burned_ground_01_diff_2k.jpg'), tex(TX + 'forest_floor/forest_floor_nor_gl_2k.jpg', false), hdr,
   tex(TX + 'aerial_grass_rock/aerial_grass_rock_diff_2k.jpg'), tex(TX + 'aerial_grass_rock/aerial_grass_rock_nor_gl_2k.jpg', false),
@@ -1264,7 +1264,11 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Escape') setPause(!paused);
   if (paused) return;
   if (foot.active) { footKey(e.code); return; }
-  if (e.code === 'KeyC') { flir.spi.copy(STROBE); flir.fov = Math.min(flir.fov, 12); sfx('switch'); audio.cueUntil = performance.now() + 650; }
+  if (e.code === 'KeyC') {   // cue the camera: the 096 strobe if that's the nearest job, otherwise whatever you're after
+    const d96 = s096.state === 'sit' || s096.state === 'bagged' ? Math.hypot(heli.pos.x - STROBE.x, heli.pos.z - STROBE.z) : Infinity, other = BR.cueTarget(heli.pos);
+    const tgt = other && (d96 === Infinity || Math.hypot(heli.pos.x - other.x, heli.pos.z - other.z) < d96) ? other : STROBE;
+    flir.spi.copy(tgt); flir.fov = Math.min(flir.fov, 12); sfx('switch'); audio.cueUntil = performance.now() + 650;
+  }
   if (e.code === 'KeyT') { flir.full = !flir.full; sfx('switch'); }
   if (e.code === 'KeyH') { heli.hover = !heli.hover; sfx('switch'); radio(heli.hover ? 'Hover hold on.' : 'Hover hold off.', 'CREW CHIEF', 'crew'); }
   if (e.code === 'KeyV') {
@@ -1352,10 +1356,18 @@ async function startAudio(muted) {
   applySound();
   const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 41; const of = ctx.createBiquadFilter(); of.type = 'lowpass'; of.frequency.value = 160; const og = ctx.createGain(); og.gain.value = 0; o.connect(of).connect(og).connect(master); o.start(); audio.nodes.drone = { o, g: og };
 }
+// ── difficulty (title screen + pause menu) ──
+const DIFFS = {
+  easy:   { expo: 0.6, gogFault: 1.5, blink: 13, crate: 2.4, hear: 0.7, hunt: 7.2, oldman: 1.3, tp: 40, reach: 20, fobWalk: 2.2, wake: 1200, crewWait: 14 },
+  normal: { expo: 1,   gogFault: 1,   blink: 10, crate: 2.1, hear: 1,   hunt: 8.5, oldman: 1.65, tp: 30, reach: 28, fobWalk: 3, wake: 900, crewWait: 10 },
+  hard:   { expo: 1.4, gogFault: 0.7, blink: 8,  crate: 1.8, hear: 1.3, hunt: 9.5, oldman: 2.0, tp: 22, reach: 34, fobWalk: 3.8, wake: 600, crewWait: 7 },
+};
+const diff = () => DIFFS[SND.diff] || DIFFS.normal;
 // ── sound settings (title screen + pause menu): master, music, effects, which score ──
-const SND = (() => { const d = { master: 0.9, music: 0.7, fx: 0.9, score: 'auto' }; try { return Object.assign(d, JSON.parse(localStorage.getItem('scpg-sound') || '{}')); } catch (e) { return d; } })();
+const SND = (() => { const d = { master: 0.9, music: 0.7, fx: 0.9, score: 'auto', diff: 'normal' }; try { return Object.assign(d, JSON.parse(localStorage.getItem('scpg-sound') || '{}')); } catch (e) { return d; } })();
 function applySound() {
   try { localStorage.setItem('scpg-sound', JSON.stringify(SND)); } catch (e) { /* storage blocked */ }
+  if (typeof mission !== 'undefined' && mission.t > 0 && SND.diff !== mission.diffUsed) mission.diffMixed = true;
   const n = audio.nodes; if (!audio.ctx || !n.out) return; const t = audio.ctx.currentTime;
   n.out.gain.setTargetAtTime(SND.master, t, 0.05);
   n.master.gain.setTargetAtTime(0.8 * SND.fx, t, 0.05); n.scream.gain.setTargetAtTime(2.2 * SND.fx, t, 0.05);
@@ -1735,7 +1747,7 @@ function pumpRadio() {
     const d = document.createElement('div'); d.className = 'm ' + m.cls; d.innerHTML = `<b>${m.who}</b>${m.text}`;
     radioEl.appendChild(d); if (m.who !== 'CREW CHIEF') squelch();
     setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 1300); }, 9000 + m.text.length * 40);
-    while (radioEl.children.length > 6) radioEl.firstChild.remove();
+    while (radioEl.children.length > 4) radioEl.firstChild.remove();
   }
 }
 const OBJ = [
@@ -1756,7 +1768,7 @@ function renderObj(force) {
     ...BR.ops.map((o) => ({ id: o.id, name: o.name, cls: o.cls, st: o.state === 'contained' ? 'contained' : o.id === '682' && BR.t682.st !== 'dormant' ? (BR.t682.st === 'chase' ? 'following' : 'moving') : o.state, p: o.target().pos }))];
   const lab = { contained: 'CONTAINED', active: 'IN PROGRESS', loose: '', enraged: 'ENRAGED', following: 'FOLLOWING YOU', moving: 'ON THE MOVE' };
   let html = `<div class="bbh"><span>SITE-64 BREACH</span><b>${containedCount()}/5</b></div>`;
-  html += rows.map((r) => `<div class="row ${r.st}"><i></i><b>${r.id}</b><span>${r.cls}</span><em>${lab[r.st] || (d2(r.p) / 1000).toFixed(1) + ' km'}</em></div>`).join('');
+  html += `<div class="chips">${rows.map((r) => `<div class="chip ${r.st}" title="${r.name}"><b>${r.id}</b><em>${r.st === 'contained' ? '✓' : r.st === 'loose' ? (d2(r.p) / 1000).toFixed(1) + 'k' : ({ active: 'NOW', enraged: '!!', following: 'LURE', moving: 'MOVE' })[r.st] || ''}</em></div>`).join('')}</div>`;
   // what to do now
   let title = '', steps = [], idx = 0, warn = false;
   if (['panic', 'run'].includes(s096.state) && !mission.ended) {
@@ -1774,7 +1786,10 @@ function renderObj(force) {
     else if (d96 < 2600) { title = 'SCP-096 · THE SHY GUY'; steps = OBJ; idx = mission.objIdx; }
     else { title = 'PICK A TARGET'; steps = ['Fly to any red marker on the map (Tab: big map)', 'Land at the site to get out on foot (682 is caught from the air)', 'Land on the base pad any time to refuel and replace losses']; idx = mission.stage === 'preflight' ? -1 : 0; }
   }
-  html += `<div class="proc${warn ? ' warn' : ''}"><h5>${title}</h5><ul>${steps.map((o, i) => `<li class="${i < idx ? 'done' : i === idx ? 'now' : ''}">${o}</li>`).join('')}</ul></div>`;
+  // compact: the last step you finished, the one you're on, and what comes next
+  const lo = Math.max(0, idx - 1), hi = Math.min(steps.length, Math.max(idx, 0) + 3);
+  const shown = steps.map((o, i) => [o, i]).slice(lo, hi);
+  html += `<div class="proc${warn ? ' warn' : ''}"><h5>${title}</h5><ul>${lo > 0 ? `<li class="done more">${lo} step${lo > 1 ? 's' : ''} done</li>` : ''}${shown.map(([o, i]) => `<li class="${i < idx ? 'done' : i === idx ? 'now' : ''}">${o}</li>`).join('')}${hi < steps.length ? `<li class="more">+${steps.length - hi} more</li>` : ''}</ul></div>`;
   if (html !== objHtml || force) { objHtml = html; el.innerHTML = html; }
 }
 function advance(to) { if (to <= mission.objIdx) return; mission.objIdx = to; renderObj(); sfx('switch', 0.35); }
@@ -1930,6 +1945,24 @@ function drawHud(fwdSpeed, vs, agl) {
         g.fillText(msg, X + Wp / 2, Y + 52 * d); g.textAlign = 'left';
       }
     }
+  }
+  // waypoint: a diamond on whatever you're flying to (or an arrow at the screen edge)
+  if (!flir.full && !avert) {
+    const wp = nav.pos.clone(); wp.y = Math.max(wp.y, H(wp.x, wp.z)) + 4;
+    const q = wp.clone().project(camera), behind = q.z > 1, dist = Math.hypot(wp.x - heli.pos.x, wp.z - heli.pos.z);
+    let sx = (q.x * 0.5 + 0.5) * W, sy = (0.5 - q.y * 0.5) * Hh;
+    if (behind) { sx = W - sx; sy = Hh - sy; }
+    const m = 40 * d, on = !behind && sx > m && sx < W - m && sy > m && sy < Hh - m;
+    g.save(); g.strokeStyle = '#9fd4ff'; g.fillStyle = '#9fd4ff'; g.lineWidth = 2 * d; g.font = `600 ${11 * d}px ${MONO}`; g.textAlign = 'center';
+    if (on) {
+      const r = 8 * d; g.beginPath(); g.moveTo(sx, sy - r); g.lineTo(sx + r, sy); g.lineTo(sx, sy + r); g.lineTo(sx - r, sy); g.closePath(); g.stroke();
+      g.fillText(`${nav.label} · ${dist < 1000 ? Math.round(dist) + ' m' : (dist / 1000).toFixed(1) + ' km'}`, sx, sy - 14 * d);
+    } else {
+      const cx2 = W / 2, cy2 = Hh / 2, a = Math.atan2(sy - cy2, sx - cx2), ex = cx2 + Math.cos(a) * (W / 2 - m), ey = cy2 + Math.sin(a) * (Hh / 2 - m);
+      g.translate(ex, ey); g.rotate(a); g.beginPath(); g.moveTo(12 * d, 0); g.lineTo(-6 * d, -8 * d); g.lineTo(-6 * d, 8 * d); g.closePath(); g.fill(); g.rotate(-a);
+      g.fillText(nav.label, 0, -14 * d);
+    }
+    g.restore();
   }
   // map
   const ms = (mapBig ? Math.min(innerWidth, innerHeight) * 0.7 : 210) * d;
@@ -2097,7 +2130,7 @@ function step096(dt) {
 function crewDecision(dt) {
   if (!foot.active || heli.ai || !(s096.state === 'panic' || s096.state === 'run')) return;
   if (mission.leaveAt == null) {
-    mission.leaveAt = mission.t + 8 + Math.random() * 4;
+    mission.leaveAt = mission.t + diff().crewWait - 2 + Math.random() * 4;
     radio('HAMMER-1, IT\'S COMING! Get back to the bird NOW!', 'CREW CHIEF', 'red', 0.8);
     radio('We can\'t hold long, Hammer-1. Move!', 'HAMMER 2', 'red', 5);
   }
@@ -2255,8 +2288,9 @@ function startFoot(op = null) {
   const tgt = op ? op.target().pos : s096.root.position;
   const to = tgt.clone().sub(foot.pos); foot.yaw = Math.atan2(-to.x, -to.z); foot.pitch = -0.05;
   sfx('lever', 0.6); heli.liftedSinceFoot = false;
-  if (op) { op.state = op.state === 'contained' ? 'contained' : 'active'; op.footStart(); renderObj(true); return; }
-  foot.used = true; foot.done = false; foot.bagT = 0; foot.goggles = true; foot.gog = 'ok'; foot.nextFault = mission.t + 16 + Math.random() * 10;
+  if (op) { op.state = op.state === 'contained' ? 'contained' : 'active'; op.footStart(); renderObj(true); showBrief(op.name, op.cls, op.nick, op.brief); return; }
+  if (!mission.flags.brief096) { mission.flags.brief096 = true; showBrief('SCP-096', 'Euclid', 'The Shy Guy', { rule: 'Never see its face. Not with your eyes, not through any camera.', keys: ['1: SCRAMBLE goggles mask its face, but they fault. When they do, hold G', 'Walk up behind it. 3: take the hood, then hold F at its head', 'Walk back to the helicopter. Shooting it is the worst idea you\'ll ever have'] }); }
+  foot.used = true; foot.done = false; foot.bagT = 0; foot.goggles = true; foot.gog = 'ok'; foot.nextFault = mission.t + (16 + Math.random() * 10) * diff().gogFault;
   team[0].state = 'player';
   radio('Doors open. You\'re on point, Hammer-1. The others go in blind behind you.', 'HAMMER ACTUAL');
   radio('Your SCRAMBLE goggles mask its face, but they\'re a beta unit and they drop out. When they fault, eyes down (G) until they reboot.', 'HAMMER ACTUAL', '', 4);
@@ -2315,7 +2349,7 @@ function stepFoot(dt) {
   if (foot.goggles && !foot.op) {
     if (foot.gog === 'ok' && mission.t > foot.nextFault) { foot.gog = 'warn'; foot.gogT = 1.3; beep(1200, 0.12, 0.06); radio('SCRAMBLE fault warning!', 'HAMMER-1', 'red'); }
     else if (foot.gog === 'warn') { foot.gogT -= dt; if (foot.gogT <= 0) { foot.gog = 'fault'; foot.gogT = 2.5 + Math.random() * 2.5; } }
-    else if (foot.gog === 'fault') { foot.gogT -= dt; if (foot.gogT <= 0) { foot.gog = 'ok'; foot.nextFault = mission.t + 18 + Math.random() * 22; beep(700, 0.08, 0.04); } }
+    else if (foot.gog === 'fault') { foot.gogT -= dt; if (foot.gogT <= 0) { foot.gog = 'ok'; foot.nextFault = mission.t + (18 + Math.random() * 22) * diff().gogFault; beep(700, 0.08, 0.04); } }
   }
   if (foot.reloadT > 0) { foot.reloadT -= dt; if (foot.reloadT <= 0) { foot.ammo = 30; foot.mags--; } }
   const look = 1.6 * dt; if (key.ArrowLeft) foot.yaw += look; if (key.ArrowRight) foot.yaw -= look; if (key.ArrowUp) foot.pitch = Math.min(1.3, foot.pitch + look); if (key.ArrowDown) foot.pitch = Math.max(-1.3, foot.pitch - look);
@@ -2368,14 +2402,14 @@ function drawOpFootHud(g, W, Hh, d) {
   const brg = bearingOf(t.pos.x - foot.pos.x, t.pos.z - foot.pos.z), hdg = bearingOf(-Math.sin(foot.yaw), -Math.cos(foot.yaw)), rel = ((brg - hdg + 540) % 360) - 180;
   g.font = `${12 * d}px ${MONO}`; g.fillStyle = '#cfe0d3';
   const dh = Math.round(Math.hypot(heli.pos.x - foot.pos.x, heli.pos.z - foot.pos.z));
-  g.fillText(`HDG ${pad3(hdg)}   ·   ${t.label} ${Math.round(dist)} m ${rel > 8 ? '→' : rel < -8 ? '←' : '↑'}   ·   HELO ${dh} m`, W / 2, 50 * d);
+  g.fillText(`${t.label} ${Math.round(dist)} m ${rel > 8 ? '→' : rel < -8 ? '←' : '↑'}  ·  HELO ${dh} m`, W / 2, 50 * d);
   // marker on the objective
   { const q = t.pos.clone().add(new V3(0, 1.2, 0)).project(camera); if (q.z < 1 && Math.abs(q.x) < 1 && Math.abs(q.y) < 1 && dist > 2.5) { const sx = (q.x * 0.5 + 0.5) * W, sy = (0.5 - q.y * 0.5) * Hh; g.strokeStyle = 'rgba(159,212,255,.9)'; g.lineWidth = 1.5 * d; g.beginPath(); g.moveTo(sx, sy - 7 * d); g.lineTo(sx + 7 * d, sy); g.lineTo(sx, sy + 7 * d); g.lineTo(sx - 7 * d, sy); g.closePath(); g.stroke(); g.fillStyle = '#9fd4ff'; g.font = `600 ${10 * d}px ${MONO}`; g.fillText(t.label, sx, sy - 12 * d); } }
   if (foot.slot === 2 && !avert) { g.strokeStyle = 'rgba(220,255,225,.85)'; g.lineWidth = 1.5 * d; const c = 6 * d, o = 4 * d + foot.recoil * 6 * d; g.beginPath(); g.moveTo(W / 2 - o - c, Hh / 2); g.lineTo(W / 2 - o, Hh / 2); g.moveTo(W / 2 + o, Hh / 2); g.lineTo(W / 2 + o + c, Hh / 2); g.moveTo(W / 2, Hh / 2 - o - c); g.lineTo(W / 2, Hh / 2 - o); g.moveTo(W / 2, Hh / 2 + o); g.lineTo(W / 2, Hh / 2 + o + c); g.stroke(); }
   let prompt = r.prompt || '';
-  if (dh < 4.6 && heli.landed && op.state !== 'contained') prompt = 'PRESS E · BACK INTO THE HELICOPTER (ABORT)';
-  else if (!prompt && document.pointerLockElement !== canvas) prompt = 'CLICK TO LOOK AROUND';
+  if (!prompt && document.pointerLockElement !== canvas) prompt = 'CLICK TO LOOK AROUND';
   if (prompt) { g.font = `600 ${15 * d}px ${MONO}`; g.fillStyle = r.promptCol || '#fff'; g.fillText(prompt, W / 2, Hh * 0.68); }
+  if (dh < 4.6 && heli.landed && op.state !== 'contained') { g.font = `${11 * d}px ${MONO}`; g.fillStyle = 'rgba(207,224,211,.8)'; g.fillText('E · GET BACK IN (ABORT FOR NOW)', W / 2, Hh * 0.68 + 20 * d); }
   if (r.bar > 0) { const bw = 260 * d; g.strokeStyle = '#fff'; g.lineWidth = d; g.strokeRect(W / 2 - bw / 2, Hh * 0.7, bw, 10 * d); g.fillStyle = '#8dffa0'; g.fillRect(W / 2 - bw / 2, Hh * 0.7, bw * r.bar, 10 * d); }
   hotbar(g, W, Hh, d, op.kit().map(([k, name, sub, bad], i) => ({ k, name, sub, sel: foot.slot === i + 1, bad })));
   g.textAlign = 'left'; g.shadowBlur = 0;
@@ -2620,7 +2654,7 @@ function navGoal() {
   if (s096.state === 'run' || s096.state === 'panic') return { pos: FOB_CELL, label: 'BASE CELL' };
   const n = BR.nearestFor(heli.pos), d96 = s096.state !== 'contained' ? Math.hypot(heli.pos.x - s096.root.position.x, heli.pos.z - s096.root.position.z) : Infinity;
   if (!n && d96 === Infinity) return { pos: FOB, label: 'BASE' };
-  return !n || d96 < n.d ? { pos: s096.root.position, label: '096' } : { pos: n.pos, label: n.op.id };
+  return !n || d96 < n.d ? { pos: s096.root.position, label: '096' } : { pos: n.op.lz && n.op.state !== 'contained' ? n.op.lz : n.pos, label: n.op.lz ? `${n.op.id} LZ` : n.op.id };
 }
 function contain096(enraged) {
   if (s096.state === 'contained') return;
@@ -2639,12 +2673,23 @@ function contain096(enraged) {
   contained({ id: '096', name: 'SCP-096' });
 }
 function contained(op) {
-  const n = containedCount();
+  const n = containedCount(); REC.contained++; saveRec();
   try { localStorage.setItem('scpg-breach', JSON.stringify({ ids: containedIds(), t: Math.round(mission.t), deaths: mission.deaths || 0 })); } catch (e) { /* storage blocked */ }
   sfx('switch', 0.6); renderObj(true);
   if (n >= 5) { radio('All five recontained. Site-64 is secure. Bring everyone home, HAMMER.', 'OVERWATCH', 'crew', 6); setTimeout(() => endMission(true, 'Site-64 breach contained'), 9000); }
   else radio(`${n} of 5 contained. ${5 - n} still loose.`, 'OVERWATCH', '', 7);
 }
+// service record: best full-breach time per difficulty, lifetime containments
+const REC = (() => { try { return Object.assign({ best: {}, contained: 0, runs: 0, wins: 0, deaths: 0 }, JSON.parse(localStorage.getItem('scpg-record') || '{}')); } catch (e) { return { best: {}, contained: 0, runs: 0, wins: 0, deaths: 0 }; } })();
+const saveRec = () => { try { localStorage.setItem('scpg-record', JSON.stringify(REC)); } catch (e) { /* storage blocked */ } };
+function renderRecord() {
+  const el = $('#record'); if (!el) return;
+  const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+  const row = (k, n) => { const b = REC.best[k]; return `<tr><td>${n}</td><td>${b ? fmt(b.t) : '—'}</td><td>${b ? b.g : ''}</td></tr>`; };
+  el.innerHTML = REC.runs ? `<table><tr><th>BEST BREACH</th><th>TIME</th><th>RATING</th></tr>${row('easy', 'Easy')}${row('normal', 'Normal')}${row('hard', 'Hard')}</table>
+    <div class="tot">${REC.contained} anomal${REC.contained === 1 ? 'y' : 'ies'} contained · ${REC.wins} of ${REC.runs} operation${REC.runs === 1 ? '' : 's'} completed</div>` : '<div class="tot">No operations on record yet.</div>';
+}
+renderRecord();
 function loadCheckpoint() { try { const c = JSON.parse(localStorage.getItem('scpg-breach') || 'null'); return c && Array.isArray(c.ids) && c.ids.length && c.ids.length < 5 ? c : null; } catch (e) { return null; } }
 
 // ───────────────────────────── cameras ─────────────────────────────
@@ -2792,7 +2837,7 @@ function simulate(dt) {
     if (foot.masked) expoMain = { e: 0, px: expoMain.px };
   }
   const e = expoMain.e + expoCam.e;
-  if (e > 0) exposure = Math.min(100, exposure + Math.min(70, e * 45) * dt); else exposure = Math.max(0, exposure - 16 * dt);
+  if (e > 0) exposure = Math.min(100, exposure + Math.min(70, e * 45) * diff().expo * dt); else exposure = Math.max(0, exposure - 16 * dt);
   heli.maxExpo = Math.max(heli.maxExpo, exposure);
   if (exposure > 1 && Math.floor(mission.t * 5) !== Math.floor((mission.t - dt) * 5)) beep(600 + exposure * 8, 0.05, 0.04);
   if (exposure >= 100) trigger096(foot.active ? 'point man, SCRAMBLE was down' : expoCam.e > expoMain.e ? 'camera feed' : 'canopy');
@@ -2869,12 +2914,17 @@ function dust(dt, agl) {
 }
 
 // ───────────────────────────── the breach ─────────────────────────────
-const capEl = $('#caption');
+const capEl = $('#caption'), briefEl = $('#brief');
+function showBrief(name, cls, nick, b) {
+  if (!briefEl || !b) return;
+  briefEl.innerHTML = `<div class="bh"><b>${name}</b><span class="${cls.toLowerCase()}">${cls.toUpperCase()}</span></div><div class="nk">“${nick}”</div><div class="rule">${b.rule}</div><ol>${b.keys.map((k) => `<li>${k}</li>`).join('')}</ol><div class="ft">The left panel tracks each step · E at the helicopter door to back out</div>`;
+  briefEl.classList.add('on'); clearTimeout(showBrief.h); showBrief.h = setTimeout(() => briefEl.classList.remove('on'), 9000);
+}
 function caption(t) { if (!capEl) return; capEl.textContent = t; capEl.classList.add('on'); clearTimeout(caption.h); caption.h = setTimeout(() => capEl.classList.remove('on'), 4200); }
 BR = createBreach({
-  THREE, V3, scene, camera, H, clamp, lerp, smooth, foot, heli, key, MONO, uTime, glowTex,
+  THREE, V3, scene, camera, H, clamp, lerp, smooth, foot, heli, key, MONO, uTime, glowTex, diff,
   S: { S173, S939, S106, S682, BASIN, FOB, TGT },
-  models: { g173, g106, g939, g682, gCrate, gHaz },
+  models: { g173, g106, g939, g682, gHaz },
   canvasTex, noticeTex, drawLogo, decal, milPart, place, fitModel, occluded, bearingOf, makePerson, poseOperator, killVictim,
   radio, sfx, caption, play3d, startJumpscare, crashOut, endMission, contained,
   t: () => mission.t, now: () => performance.now() / 1000, scareT: () => scare.t, ctxTime: () => (audio.ctx ? audio.ctx.currentTime : 0),
@@ -2891,7 +2941,7 @@ async function start(opts = {}) {
   if (opts.resume) { const c = loadCheckpoint(); if (c) { BR.restore(c.ids.filter((i) => i !== '096')); if (c.ids.includes('096')) { s096.state = 'contained'; s096.root.visible = false; mission.stage = 'done'; mission.objIdx = 7; } mission.deaths = c.deaths || 0; mission.resumed = c.ids.length; mission.t = c.t || 0; } }
   else { try { localStorage.removeItem('scpg-breach'); } catch (e) { /* storage blocked */ } }
   await startAudio(!!opts.mute);
-  running = true; renderObj(true);
+  running = true; mission.diffUsed = SND.diff; renderObj(true);
   if (mission.resumed) radio(`HAMMER 2, Overwatch. Picking up where we left off: ${mission.resumed} of 5 contained. Cleared off the pad.`, 'OVERWATCH');
   else {
     radio('HAMMER 2, Overwatch. Site-64 has breached. Five anomalies are loose in the Kettle Range. Six Nu-7 aboard. You are cleared off the pad.', 'OVERWATCH');
@@ -2913,6 +2963,9 @@ function grade() {
 }
 function endMission(ok, why) {
   if (mission.ended) return; mission.ended = true; mission.flags.success = ok; running = true;
+  REC.runs++; if (ok) REC.wins++; else if (mission.flags.caught || heli.crashed) REC.deaths++;
+  if (ok && !mission.diffMixed && !mission.resumed) { const k = SND.diff || 'normal', b = REC.best[k]; if (!b || mission.t < b.t) { REC.best[k] = { t: Math.round(mission.t), g: grade() }; mission.flags.record = true; } }
+  saveRec();
   if (ok) { try { localStorage.removeItem('scpg-breach'); } catch (e) { /* storage blocked */ } }
   const mm = Math.floor(mission.t / 60), ss = String(Math.floor(mission.t % 60)).padStart(2, '0');
   const ids = containedIds(), n = ids.length;
@@ -2925,7 +2978,7 @@ function endMission(ok, why) {
   $('#endDoc').innerHTML = `
     <div class="hdr"><svg width="40" height="40" viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#16140f" stroke-width="7"/><circle cx="50" cy="50" r="17" fill="none" stroke="#16140f" stroke-width="7"/></svg>
     <div><div class="t">SCP FOUNDATION · INCIDENT REPORT 64-B</div><div class="s">SITE-64 CONTAINMENT BREACH · MTF NU-7 “HAMMER DOWN”</div></div></div>
-    <div class="res" style="color:${ok ? '#1d5b2a' : '#a32018'}">${ok ? 'BREACH CONTAINED' : 'OPERATION FAILED'}</div>
+    <div class="res" style="color:${ok ? '#1d5b2a' : '#a32018'}">${ok ? 'BREACH CONTAINED' : 'OPERATION FAILED'}${mission.flags.record ? ' <span class="rec">NEW BEST TIME</span>' : ''}</div>
     <p>${lines}</p>
     <table class="ents">${rows.map(([id, nm, cl, st]) => `<tr class="${st.startsWith('Contained') ? 'ok' : 'no'}"><td>${nm}</td><td>${cl}</td><td>${st}</td></tr>`).join('')}</table>
     <table>
@@ -2934,6 +2987,7 @@ function endMission(ok, why) {
       <tr><td>Contained</td><td>${n} of 5</td></tr>
       <tr><td>Casualties</td><td>${mission.deaths ? mission.deaths + ' killed' : 'none'}</td></tr>
       <tr><td>Peak face exposure (096)</td><td>${Math.round(heli.maxExpo)}%</td></tr>
+      <tr><td>Difficulty</td><td>${({ easy: 'Easy', normal: 'Normal', hard: 'Hard' })[SND.diff] || 'Normal'}${mission.diffMixed ? ' (changed mid-operation)' : ''}</td></tr>
       <tr><td>Crew rating</td><td>${grade()}</td></tr>
     </table>
     <div class="btns">${cp ? `<button class="btn" id="endResume">RESUME · ${cp.ids.length}/5 KEPT</button>` : ''}<button class="btn ghost" id="endNew">${ok ? 'FLY AGAIN' : 'NEW OPERATION'}</button></div>`;

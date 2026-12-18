@@ -3,6 +3,7 @@
 // Everything the main game owns comes in through C; nothing here touches the 096 mission directly.
 export function createBreach(C) {
   const { THREE, V3, scene, camera, H, clamp, lerp, smooth, S } = C;
+  const D = C.diff;               // difficulty knobs (easy / normal / hard), read live
   const foot = C.foot, heli = C.heli, key = C.key;
   const hyp = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
   const at = (c, dx, dz, up = 0) => new V3(c.x + dx, H(c.x + dx, c.z + dz) + up, c.z + dz);
@@ -45,7 +46,7 @@ export function createBreach(C) {
     g.fillStyle = gr; g.fillRect(0, 0, w, w);
     for (let i = 0; i < 30; i++) { g.fillStyle = `rgba(0,0,0,${0.3 + rr() * 0.6})`; g.beginPath(); g.arc(w / 2 + (rr() - 0.5) * w * 0.8, w / 2 + (rr() - 0.5) * w * 0.8, 4 + rr() * 22, 0, 7); g.fill(); }
   });
-  const stainMat = new THREE.MeshStandardMaterial({ color: 0x0a0b08, map: stainTex, transparent: true, depthWrite: false, roughness: 0.15, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -4 });
+  const stainMat = new THREE.MeshStandardMaterial({ color: 0x0a0b08, map: stainTex, transparent: true, depthWrite: false, roughness: 0.55, metalness: 0, envMapIntensity: 0.15, polygonOffset: true, polygonOffsetFactor: -4 });   // glossy enough to look wet, not a mirror
   function stain(r) { const m = new THREE.Mesh(new THREE.CircleGeometry(1, 24), stainMat); m.rotation.x = -Math.PI / 2; m.scale.setScalar(r); m.receiveShadow = true; scene.add(m); return m; }
   // model holders: base at y = 0, front turned to +Z
   function holder(gltfScene, size, axis, yaw) {
@@ -106,8 +107,25 @@ export function createBreach(C) {
     board(['!SCP-173 · EUCLID', 'DO NOT BREAK EYE CONTACT', 'ANNOUNCE EVERY BLINK', 'THREE PERSONNEL MINIMUM'], 1.8, 1.12, yard, c.x + 9, c.z - 48, 0.05);
   })();
   const statue = holder(C.models.g173.scene, 2.1, 'y', 0); const STATUE_HOME = at(S.S173, 2, -10); statue.position.copy(STATUE_HOME); o173.faceYaw = Math.PI; statue.rotation.y = Math.PI;   // the model's face is on its −Z side
-  const crate = holder(C.models.gCrate.scene, 2.7, 'y', 0); crate.traverse((o) => { if (o.isMesh && o.material) { o.material = o.material.clone(); o.material.roughness = 0.6; o.material.metalness = 0.5; } });
-  crate.visible = false;
+  // the containment crate: a steel box with no floor, dropped over the statue
+  const crate = new THREE.Group(); scene.add(crate); crate.visible = false;
+  {
+    const plate = C.canvasTex(256, 512, (g, w, h) => {
+      g.fillStyle = '#6a6d66'; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 1800; i++) { const c = 80 + rr() * 50; g.fillStyle = `rgba(${c},${c},${c - 4},.25)`; g.fillRect(rr() * w, rr() * h, 2, 2); }
+      for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(90,50,20,${rr() * 0.25})`; g.fillRect(rr() * w, rr() * h * 0.3 + h * 0.7, 3 + rr() * 10, 2 + rr() * 30); }
+      g.strokeStyle = 'rgba(30,30,28,.8)'; g.lineWidth = 6; g.strokeRect(8, 8, w - 16, h - 16);
+      for (let y = 0; y < 40; y += 20) { g.fillStyle = '#d9b21a'; g.fillRect(8, h - 70 + y, w - 16, 10); g.fillStyle = '#111'; g.fillRect(8, h - 60 + y, w - 16, 10); }
+      g.fillStyle = '#e6e2d6'; g.font = 'bold 44px Helvetica, Arial'; g.textAlign = 'center'; g.fillText('SCP-173', w / 2, 120);
+      g.font = 'bold 20px Helvetica, Arial'; g.fillText('EUCLID · DO NOT OPEN', w / 2, 152); g.fillText('KEEP EYE CONTACT', w / 2, 178);
+      C.drawLogo(g, w / 2, 280, 58, '#e6e2d6');
+    });
+    const sideM = new THREE.MeshStandardMaterial({ map: plate, roughness: 0.55, metalness: 0.6 }), topM = new THREE.MeshStandardMaterial({ color: 0x55584f, roughness: 0.6, metalness: 0.6 });
+    const W = 1.35, Hc = 2.6, T = 0.06;
+    for (const [x, z, ry] of [[0, W / 2, 0], [0, -W / 2, Math.PI], [W / 2, 0, Math.PI / 2], [-W / 2, 0, -Math.PI / 2]]) { const m = new THREE.Mesh(new THREE.BoxGeometry(W, Hc, T), [topM, topM, topM, topM, sideM, topM]); m.position.set(x, Hc / 2, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; crate.add(m); }
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(W + 0.08, 0.1, W + 0.08), topM); lid.position.y = Hc; lid.castShadow = true; crate.add(lid);
+    for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const h = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.32), dark); h.position.set(x * (W / 2 + 0.06), 1.1, z * 0.3); crate.add(h); }
+  }
   const t173 = { eyes: 1, blinkT: 0, moving: false, bearers: [], box: 0, drop: 0, rattleAt: 0, target: null, crateAt: new V3() };
   function seen173() {
     if (!foot.active || foot.op !== o173 || t173.blinkT > 0 || key.KeyG) return false;
@@ -139,7 +157,7 @@ export function createBreach(C) {
     if (o173.state === 'contained') return;
     // eyes: a blink every ~9 s whether you like it or not
     if (t173.blinkT > 0) t173.blinkT -= dt;
-    else { t173.eyes -= dt / 10; if (t173.eyes <= 0) blink(); }
+    else { t173.eyes -= dt / D().blink; if (t173.eyes <= 0) blink(); }
     const seen = seen173();
     const living = victims173();
     // it moves when nobody is looking, straight for whoever is nearest
@@ -159,7 +177,7 @@ export function createBreach(C) {
     const mid = new V3(); alive.forEach((m) => mid.add(m.pos)); if (alive.length) mid.divideScalar(alive.length);
     const toS = new V3(statue.position.x - mid.x, 0, statue.position.z - mid.z), dS = toS.length();
     if (alive.length && dS > 1.7 && t173.box === 0) {
-      const go = seen ? 1 : 0, spd = (alive.length === 2 ? 2.1 : 0.9) * go;
+      const go = seen ? 1 : 0, spd = (alive.length === 2 ? D().crate : D().crate * 0.43) * go;
       if (!seen && !t173.saidEyes && alive.length) { t173.saidEyes = true; C.radio(pick(['Eyes on it! EYES ON IT!', 'We\'ve lost visual, we\'re holding!', 'Hammer-1, are you watching it?!']), alive[0].name.split(' ')[1].toUpperCase(), 'red'); }
       if (seen) t173.saidEyes = false;
       toS.divideScalar(dS); const side = new V3(toS.z, 0, -toS.x);
@@ -215,7 +233,7 @@ export function createBreach(C) {
     const seen = seen173();
     const bw = 300 * d; g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(W / 2 - bw / 2, 64 * d, bw, 10 * d);
     g.fillStyle = t173.eyes < 0.25 ? '#ff4a3d' : '#e8efe9'; g.fillRect(W / 2 - bw / 2, 64 * d, bw * t173.eyes, 10 * d);
-    g.font = `600 ${11 * d}px ${C.MONO}`; g.fillText(`EYES · BLINK IN ${(t173.eyes * 10).toFixed(1)} s · SPACE TO BLINK NOW`, W / 2, 90 * d);
+    g.font = `600 ${11 * d}px ${C.MONO}`; g.fillText(`EYES · BLINK IN ${(t173.eyes * D().blink).toFixed(1)} s · SPACE TO BLINK NOW`, W / 2, 90 * d);
     const alive = t173.bearers.filter((m) => m.alive), close = alive.some((m) => hyp(m.pos, statue.position) < 9);
     let prompt = o173.state === 'contained' ? 'CONTAINED · WALK BACK TO THE HELICOPTER' : !alive.length ? 'NO CRATE TEAM LEFT · GET BACK TO THE HELICOPTER' : seen ? (close ? 'DON\'T BLINK. THEY\'RE RIGHT NEXT TO IT' : 'EYES ON IT · THE TEAM IS MOVING') : 'LOOK AT IT. NOBODY IS WATCHING IT';
     return { prompt, promptCol: seen ? '#fff' : '#ff6b5e', bar: t173.box > 0 && o173.state !== 'contained' ? t173.box : 0, header: ['SCP-173 · DO NOT LOOK AWAY', seen ? '#8dffa0' : '#ff4a3d'] };
@@ -242,7 +260,7 @@ export function createBreach(C) {
     const bar = (x, z, h = 3.2) => box(0.07, h, 0.07, steel, G, x, h / 2, z);
     for (let i = 0; i <= 10; i++) { const u = -2 + i * 0.4; bar(u, -2); bar(-2, u); bar(2, u); }
     box(4.1, 0.15, 4.1, steel, G, 0, 3.25, 0); box(4.1, 0.08, 4.1, dark, G, 0, 0.04, 0);
-    box(0.25, 3.8, 0.3, hazard, G, -2.05, 1.9, 2.05); box(0.25, 3.8, 0.3, hazard, G, 2.05, 1.9, 2.05); box(4.4, 0.3, 0.3, hazard, G, 0, 3.8, 2.05);
+    box(0.25, 6.7, 0.3, hazard, G, -2.15, 3.35, 2.05); box(0.25, 6.7, 0.3, hazard, G, 2.15, 3.35, 2.05); box(4.6, 0.3, 0.4, hazard, G, 0, 6.7, 2.05);   // guillotine frame: the door hangs up here until it drops
     const door = new THREE.Group(); G.add(door); for (let i = 0; i <= 10; i++) box(0.07, 3.2, 0.07, steel, door, -2 + i * 0.4, 1.6, 2.05); box(4, 0.12, 0.1, steel, door, 0, 0.06, 2.05); box(4, 0.12, 0.1, steel, door, 0, 3.15, 2.05);
     door.position.y = 3.2; cage.door = door; cage.G = G;
     board(['!SCP-939 · KETER', 'ACOUSTIC LURE TRAP', 'DO NOT RESPOND TO VOICES', 'YOU DO NOT KNOW WHO IS CALLING'], 1.8, 1.12, pump, c.x - 6, c.z + 26, Math.PI);
@@ -282,7 +300,7 @@ export function createBreach(C) {
     const p = beast.position;
     // hearing the player
     let heard = 0;
-    if (here) { const d = Math.max(4, hyp(p, foot.pos)); heard = o939.noise() * 55 / d; if (heard > 0.3) { t939.lastHeard = foot.pos.clone(); t939.quietT = 0; } else t939.quietT += dt; }
+    if (here) { const d = Math.max(4, hyp(p, foot.pos)); heard = o939.noise() * 55 * D().hear / d; if (heard > 0.3) { t939.lastHeard = foot.pos.clone(); t939.quietT = 0; } else t939.quietT += dt; }
     t939.alert = clamp(t939.alert + (heard > 0.3 ? (heard - 0.3) * 0.9 : -0.12) * dt, 0, 1);
     const nearRotor = here && heli.rotorRPM > 0.3 && hyp(foot.pos, heli.pos) < 14;
     // the lure
@@ -295,7 +313,7 @@ export function createBreach(C) {
     if (t939.st === 'hunt') {
       if (!here) t939.st = 'roam';
       else if (t939.quietT > 4) { t939.st = 'investigate'; t939.alert = 0.6; }
-      goal = t939.lastHeard || foot.pos; spd = 8.5;
+      goal = t939.lastHeard || foot.pos; spd = D().hunt;
       if (nearRotor && hyp(p, heli.pos) < 32) { t939.st = 'roam'; t939.alert = 0.2; t939.wp = spot939(); C.radio('It\'s backing off from the rotor noise. Stay by the aircraft.', 'CREW CHIEF', 'crew'); }
       if (here && hyp(p, foot.pos) < 1.8) { B939.play('Attack 1', 0.1); say('s939attack', p, 1.4); C.startJumpscare('SCP-939 found Hammer-1', { root: beast, headH: 1.0, fwd: 1.55, yawOff: 0, sound: 's939attack', mixer: B939, anim: 'Attack 1' }); }
     } else if (L.life > 0 && t939.st !== 'trapped') {
@@ -440,7 +458,7 @@ export function createBreach(C) {
       if (t106.st === 'stalk' && !here) { sink106(6); goal = null; }
       if (goal) {
         const to = new V3(goal.x - p.x, 0, goal.z - p.z), d = to.length();
-        const spd = t106.st === 'lured' ? 2.0 : 1.65;
+        const spd = t106.st === 'lured' ? 2.0 : D().oldman;
         if (t106.st === 'lured' && d > 25) { sink106(2); return; }          // far off: it takes the short way, through its own dimension
         if (d > (t106.st === 'lured' ? 0.15 : 0.6)) { to.divideScalar(d); p.addScaledVector(to, Math.min(d, spd * dt)); oldman.rotation.y = Math.atan2(to.x, to.z); M106.play('Walk', 0.3, spd / 1.2); }
         else { M106.play('Idle', 0.4); if (t106.st === 'lured') oldman.rotation.y = 0; }
@@ -452,7 +470,7 @@ export function createBreach(C) {
         // touch
         if (here && hyp(p, foot.pos) < 1.1 && C.scareT() < 0) { M106.play('Idle', 0.1); C.startJumpscare('SCP-106 took Hammer-1 into its pocket dimension', { root: oldman, headH: 1.72, yawOff: 0, sound: 's106laugh', rot: true }); }
         // it doesn't like being kept at arm's length: it goes under and comes up behind you
-        if (t106.st === 'stalk') { const dd = hyp(p, foot.pos); t106.far = dd > 30 ? t106.far + dt : 0; if (t106.far > 5 || t106.sinceTp > 30) sink106(2.5); }
+        if (t106.st === 'stalk') { const dd = hyp(p, foot.pos); t106.far = dd > 30 ? t106.far + dt : 0; if (t106.far > 5 || t106.sinceTp > D().tp) sink106(2.5); }
       }
     }
     // breathing when it's close
@@ -537,11 +555,11 @@ export function createBreach(C) {
     for (let i = 0; i < 22; i++) { const s = new THREE.Sprite(sm.clone()); s.userData = { a: rr() * 6.28, r: rr() * TANK_R * 0.9, t: rr() }; tankG.add(s); steam.push(s); }
   })();
   // the reptile: a static mesh, so the gait is in the vertex shader (legs trot, spine snakes, tail lashes)
-  const lizard = holder(C.models.g682.scene, 18, 'x', Math.PI / 2);
+  const lizard = holder(C.models.g682.scene, 22, 'x', Math.PI / 2);
   const U682 = { walk: { value: 0 }, amp: { value: 0 }, t: C.uTime };
   lizard.traverse((o) => {
     if (!o.isMesh) return;
-    o.material = o.material.clone(); o.material.roughness = 0.75; o.material.envMapIntensity = 0.5;
+    o.material = o.material.clone(); o.material.roughness = 0.72; o.material.envMapIntensity = 0.7; o.material.color.multiplyScalar(1.45);
     const pb = o.geometry.boundingBox || (o.geometry.computeBoundingBox(), o.geometry.boundingBox);
     const mn = pb.min, mx = pb.max, cx = (mn.x + mx.x) / 2, cy = (mn.y + mx.y) / 2, lh = (mx.x - mn.x) / 2, zh = mx.z - mn.z, L = mx.x - mn.x;
     o.material.onBeforeCompile = (sh) => {
@@ -572,7 +590,7 @@ export function createBreach(C) {
     if (o682.state === 'contained') { lid.position.lerp(new V3(S.BASIN.x, S.BASIN.y + 1.9, S.BASIN.z), Math.min(1, dt * 0.5)); return; }
     const hd = hyp(heli.pos, p), agl = heli.pos.y - H(heli.pos.x, heli.pos.z), dFob = hyp(p, S.FOB);
     if (st === 'dormant') {
-      if (hd < 900 || C.t() > 900) { t682.st = 'roam'; roar(); C.radio(hd < 900 ? 'Movement in the lair. SCP-682 is up. It\'s seen you.' : 'Overwatch to all units: SCP-682 is moving. Heading for the forward base.', 'OVERWATCH', 'red'); o682.step = 1; }
+      if (hd < 900 || C.t() > D().wake) { t682.st = 'roam'; roar(); C.radio(hd < 900 ? 'Movement in the lair. SCP-682 is up. It\'s seen you.' : 'Overwatch to all units: SCP-682 is moving. Heading for the forward base.', 'OVERWATCH', 'red'); o682.step = 1; }
       return;
     }
     if (C.t() > t682.roarAt) { roar(); t682.roarAt = C.t() + 16 + rr() * 14; }
@@ -586,7 +604,7 @@ export function createBreach(C) {
     if (canSee) { if (st !== 'chase') { t682.st = 'chase'; o682.step = Math.max(o682.step, 2); C.radio('It\'s locked onto us. It\'s following the aircraft. Lead it to the tank!', 'HAMMER ACTUAL', 'red'); } t682.lostT = 0; t682.last = heli.pos.clone(); }
     else if (st === 'chase') { t682.lostT += dt; if (agl >= 150 && !t682.warned.high) { t682.warned.high = true; C.radio('Too high, it\'s lost sight of us. Come down below four-fifty feet.', 'CREW CHIEF', 'crew'); } if (t682.lostT > 12) { t682.st = 'roam'; t682.warned.high = false; C.radio('It\'s lost us. It\'s going back toward the base.', 'OVERWATCH', 'red'); } }
     if (t682.st === 'chase') { goal = t682.last; want = hd < 30 ? 6 : 20; }
-    else { goal = S.FOB; want = 3.0; }
+    else { goal = S.FOB; want = D().fobWalk; }
     if (goal) {
       const to = new V3(goal.x - p.x, 0, goal.z - p.z), d = to.length();
       t682.spd = lerp(t682.spd, d > 6 ? want : 0, Math.min(1, dt * 0.8));
@@ -595,7 +613,7 @@ export function createBreach(C) {
     p.y = H(p.x, p.z) + (hyp(p, S.BASIN) < TANK_R + 1 ? 1.0 : 0);
     // the strike: it rears up and takes the tail off anything low enough
     if (t682.leap > 0) { t682.leap -= dt; lizard.rotation.x = -0.45 * Math.sin((1 - t682.leap / 1.2) * Math.PI); p.y += 7 * Math.sin((1 - t682.leap / 1.2) * Math.PI); }
-    else { lizard.rotation.x = 0; if (!heli.crashed && !foot.active && hd < 24 && agl < 28) { t682.leap = 1.2; roar(); C.crashOut('SCP-682 reared up and tore the tail off!'); } }
+    else { lizard.rotation.x = 0; if (!heli.crashed && !foot.active && hd < 26 && agl < D().reach) { t682.leap = 1.2; roar(); C.crashOut('SCP-682 reared up and tore the tail off!'); } }
     lizard.position.copy(p);
     // into the acid
     if (hyp(p, S.BASIN) < TANK_R - 4) { t682.st = 'trapped'; t682.sink = 0; o682.step = 3; roar(); C.radio('IT\'S IN THE ACID! Lid crew, GO GO GO!', 'OVERWATCH', 'red'); }
@@ -610,10 +628,44 @@ export function createBreach(C) {
     if (t682.st === 'dormant' || o682.state === 'contained') return;
     const hd = Math.round(hyp(heli.pos, lizard.position)), agl = heli.pos.y - H(heli.pos.x, heli.pos.z);
     if (t682.st === 'trapped') { warn.push(['SCP-682 IN THE ACID · LID GOING ON', '#8dffa0']); return; }
-    if (hd < 70 && agl < 40) warn.push(['CLIMB! SCP-682 CAN REACH YOU', '#ff4a3d']);
+    if (hd < 70 && agl < D().reach + 12) warn.push(['CLIMB! SCP-682 CAN REACH YOU', '#ff4a3d']);
     else if (t682.st === 'chase') warn.push([`SCP-682 FOLLOWING · ${hd} m · TANK ${(hyp(heli.pos, S.BASIN) / 1000).toFixed(1)} km`, '#ffb347']);
     else if (hd < 2500) warn.push([`SCP-682 ${hd} m · ${agl > 150 ? 'TOO HIGH FOR IT TO SEE YOU' : 'NOT FOLLOWING'}`, '#ffcf4a']);
   };
+
+  // ───────────────────────────── landing zones: a painted pad and orange smoke you can see from kilometres off ─────────────────────────────
+  const lzs = [];
+  const hTex = C.canvasTex(256, 256, (g) => { g.fillStyle = '#f2efe6'; g.fillRect(72, 40, 30, 176); g.fillRect(154, 40, 30, 176); g.fillRect(72, 113, 112, 30); });
+  function lzAt(op, dx, dz, arrive) {
+    const p = at(op.site, dx, dz); op.lz = p; op.arrive = arrive;
+    const flat = { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, opacity: 0.8 };
+    const ring = new THREE.Mesh(new THREE.RingGeometry(10.4, 11.4, 56), new THREE.MeshBasicMaterial({ color: 0xf2efe6, ...flat })); ring.rotation.x = -Math.PI / 2; ring.position.set(p.x, p.y + 0.09, p.z); scene.add(ring);
+    const hm = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshBasicMaterial({ map: hTex, ...flat })); hm.rotation.x = -Math.PI / 2; hm.position.copy(ring.position); scene.add(hm);
+    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.3, 8), new THREE.MeshStandardMaterial({ color: 0xc85a14, roughness: 0.6 })); can.position.set(p.x + 12, p.y + 0.15, p.z + 12); scene.add(can);
+    const puffs = [];
+    for (let i = 0; i < 16; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: C.glowTex, color: 0xd9864f, transparent: true, depthWrite: false, opacity: 0 })); sp.userData.t = i / 16; sp.userData.r = rr(); scene.add(sp); puffs.push(sp); }
+    lzs.push({ op, p, ring, hm, can, puffs });
+  }
+  lzAt(o173, 0, 95, 'Site-64 ahead. The statue is out in the yard. Land on the marked pad, orange smoke, south of the yard.');
+  lzAt(o939, 4, -24, 'Pump station clearing, orange smoke. It\'s tight, mind the trees. The rotor noise keeps it off you while you\'re by the aircraft.');
+  lzAt(o106, -20, 30, 'Annex C, orange smoke. The field chamber is already set up. Put us on the pad.');
+  function stepLZ(dt) {
+    for (const z of lzs) {
+      const on = z.op.state !== 'contained';
+      z.ring.visible = z.hm.visible = z.can.visible = on;
+      z.puffs.forEach((sp, i) => {
+        sp.visible = on; if (!on) return;
+        sp.userData.t += dt * 0.07; const k = sp.userData.t % 1, r = sp.userData.r;
+        sp.position.set(z.p.x + 12 + k * 16 + (r - 0.5) * 5 * k, z.p.y + 0.6 + k * 40, z.p.z + 12 + k * 10 + (r - 0.5) * 4 * k);
+        sp.scale.setScalar(2.5 + k * 26); sp.material.opacity = 0.42 * (1 - k) * smooth(0, 0.06, k);
+      });
+      if (on && !z.op.arrived && hyp(heli.pos, z.p) < 1300 && !foot.active) { z.op.arrived = true; C.radio(z.op.arrive, 'HAMMER ACTUAL'); }
+    }
+  }
+  // what the card says when you step out
+  o173.brief = { rule: 'It only moves when nobody is looking at it.', keys: ['Keep it on your screen. The crate team walks only while you watch', 'Your eyes close every 10 s. SPACE blinks early: do it while they\'re far away', 'Hold your stare while they lift the crate over it'] };
+  o939.brief = { rule: 'It is blind. It hunts by sound, and it speaks in stolen voices.', keys: ['C to crouch. Walking is loud, running is very loud, gunfire is suicide', '1: set the lure inside the cage (hold F), then get out and go quiet', '3: when it\'s inside the cage, click to drop the door'] };
+  o106.brief = { rule: 'It walks through anything and rises up behind you. One touch and you\'re gone.', keys: ['Hold F at the generator, then at the chamber console', 'Keep moving while you work. Ten rounds drive it under for a while', 'When it walks into the chamber, hold F at the seal lever'] };
 
   // ───────────────────────────── shared ─────────────────────────────
   const byId = Object.fromEntries(ops.map((o) => [o.id, o]));
@@ -622,7 +674,12 @@ export function createBreach(C) {
     entities: { statue, beast, oldman, lizard, crate },
     step(dt) {
       beacons.forEach((b, i) => { b.visible = ((C.t() * 1.6 + i * 0.37) % 1) < 0.45; });
-      step939(dt); step106(dt); step682(dt);
+      step939(dt); step106(dt); step682(dt); stepLZ(dt);
+      // far-off sites: skip their hundreds of small meshes entirely
+      const cp = camera.position;
+      for (const [g, c, r] of [[yard, S.S173, 2600], [pump, S.S939, 1800], [annex, S.S106, 2200], [tankG, S.BASIN, 3200]]) g.visible = Math.hypot(cp.x - c.x, cp.z - c.z) < r;
+      beast.visible = Math.hypot(cp.x - beast.position.x, cp.z - beast.position.z) < 1500;
+      statue.visible = Math.hypot(cp.x - statue.position.x, cp.z - statue.position.z) < 1800;
       if (o173.state === 'contained' && !(foot.active && foot.op === o173)) poseBearers(dt);
     },
     // a landed helicopter inside one of the ground sites: which op does it start?
@@ -635,6 +692,10 @@ export function createBreach(C) {
       return null;
     },
     hunting() { return (t939.st === 'hunt') || (t106.st === 'stalk' && foot.active && foot.op === o106 && hyp(t106.pos, foot.pos) < 30) || t682.st === 'chase' || (t173.moving && foot.op === o173); },
+    cueTarget(p) {
+      if (t682.st !== 'dormant' && o682.state !== 'contained' && hyp(p, lizard.position) < 2500) return lizard.position;
+      const n = this.nearestFor(p); return n && n.d < 3000 ? (n.op === o173 ? statue.position : n.op === o939 ? CAGE : n.op === o106 ? CH : n.pos) : null;
+    },
     nearestFor(p) {
       let best = null, bd = Infinity;
       for (const o of ops) { if (o.state === 'contained') continue; const t = o.target(), d = hyp(p, t.pos); if (d < bd) { bd = d; best = { op: o, pos: t.pos, label: t.label, d }; } }

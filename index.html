@@ -13,24 +13,34 @@ html,body{margin:0;height:100%;background:var(--bg);color:#ddd;overflow:hidden;f
 canvas{display:block}
 #gl{position:fixed;inset:0}
 #hud{position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none}
-#radio{position:fixed;left:18px;top:16px;width:min(540px,44vw);font:13px/1.45 var(--mono);pointer-events:none}
+#radio{position:fixed;left:18px;top:16px;width:min(430px,31vw);font:13px/1.45 var(--mono);pointer-events:none}
 #radio .m{background:rgba(6,8,7,.66);border-left:3px solid var(--hudDim);padding:6px 10px;margin-bottom:4px;color:#e8efe9;transition:opacity 1.2s;backdrop-filter:blur(2px)}
 #radio .m b{color:var(--hud);font-weight:600;margin-right:6px;letter-spacing:.04em}
 #radio .m.red{border-color:var(--red)} #radio .m.red b{color:var(--red)}
 #radio .m.crew b{color:#9fd4ff}
 #caption{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);font:italic 15px var(--serif);color:#f1e6c8;background:rgba(0,0,0,.55);padding:6px 14px;opacity:0;transition:opacity .5s;pointer-events:none;white-space:nowrap}
 #caption.on{opacity:1}
-#obj{position:fixed;left:18px;top:50%;transform:translateY(-34%);width:310px;font:12px/1.45 var(--mono);background:rgba(7,9,8,.7);border:1px solid rgba(141,255,160,.16);pointer-events:none;backdrop-filter:blur(3px)}
+#brief{position:fixed;left:50%;top:18%;transform:translate(-50%,-8px);width:min(520px,90vw);background:rgba(242,238,229,.96);color:#16140f;padding:16px 20px 14px;box-shadow:0 20px 60px rgba(0,0,0,.6);opacity:0;transition:opacity .5s,transform .5s;pointer-events:none;font:14px/1.45 var(--sans);z-index:5}
+#brief.on{opacity:1;transform:translate(-50%,0)}
+#brief .bh{display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #16140f;padding-bottom:6px}
+#brief .bh b{font:800 20px var(--sans);letter-spacing:.04em}
+#brief .bh span{font:700 11px var(--sans);letter-spacing:.14em;border:1.5px solid currentColor;padding:2px 7px}
+#brief .bh span.euclid{color:#9a6a06} #brief .bh span.keter{color:#a32018}
+#brief .nk{font:italic 13px var(--serif);color:#555;margin:4px 0 8px}
+#brief .rule{font:700 16px var(--sans);margin-bottom:8px}
+#brief ol{margin:0;padding-left:20px} #brief li{margin:3px 0}
+#brief .ft{margin-top:10px;font:11px var(--mono);color:#6b665a}
+#obj{position:fixed;left:18px;top:auto;bottom:236px;width:300px;font:12px/1.45 var(--mono);background:rgba(7,9,8,.7);border:1px solid rgba(141,255,160,.16);pointer-events:none;backdrop-filter:blur(3px)}
 #obj .bbh{display:flex;justify-content:space-between;align-items:center;padding:8px 12px 6px;border-bottom:1px solid rgba(141,255,160,.14);font:600 11px var(--mono);letter-spacing:.18em;color:var(--hud)}
 #obj .bbh b{font-size:13px;color:#fff;letter-spacing:.05em}
-#obj .row{display:grid;grid-template-columns:10px 34px 46px 1fr;align-items:center;gap:6px;padding:3px 12px;color:#cfd8d1}
-#obj .row i{width:7px;height:7px;border-radius:50%;background:var(--red);box-shadow:0 0 6px var(--red)}
-#obj .row b{color:#fff}
-#obj .row span{color:#7f8c83;font-size:10.5px}
-#obj .row em{font-style:normal;text-align:right;color:#9fb8a5;font-size:11px}
-#obj .row.contained i{background:var(--hud);box-shadow:none} #obj .row.contained{color:#6f7a72} #obj .row.contained b{color:#9fb8a5} #obj .row.contained em{color:var(--hud)}
-#obj .row.active i,#obj .row.following i{background:var(--amber);box-shadow:0 0 6px var(--amber)} #obj .row.active em,#obj .row.following em{color:var(--amber)}
-#obj .row.enraged em,#obj .row.moving em{color:var(--red)}
+#obj .chips{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:8px 10px 2px}
+#obj .chip{border:1px solid rgba(255,74,61,.55);background:rgba(255,74,61,.1);text-align:center;padding:3px 0 2px;line-height:1.15}
+#obj .chip b{display:block;color:#fff;font-size:12px}
+#obj .chip em{display:block;font-style:normal;font-size:10px;color:#ffb4ac}
+#obj .chip.contained{border-color:rgba(141,255,160,.5);background:rgba(141,255,160,.1)} #obj .chip.contained b{color:#9fb8a5} #obj .chip.contained em{color:var(--hud)}
+#obj .chip.active,#obj .chip.following{border-color:var(--amber);background:rgba(255,179,71,.14)} #obj .chip.active em,#obj .chip.following em{color:var(--amber)}
+#obj .chip.enraged,#obj .chip.moving{background:rgba(255,74,61,.32);animation:blink 1s steps(2) infinite}
+#obj li.more{color:#6f7a72;font-size:11px;text-decoration:none} #obj li.more:before{content:"⋯";color:#6f7a72}
 #obj .proc{margin-top:6px;padding:8px 12px 10px;border-top:1px solid rgba(141,255,160,.14)}
 #obj .proc h5{margin:0 0 5px;font:600 11px var(--mono);letter-spacing:.14em;color:var(--hud)}
 #obj .proc.warn{background:rgba(120,10,6,.35)} #obj .proc.warn h5{color:#ff7a6e}
@@ -100,6 +110,9 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
 .btn span{font-weight:400;opacity:.75;margin-left:8px;font-size:12px;letter-spacing:.08em}
 .btn.pulse{animation:pulse 1.2s ease-in-out infinite}
 @keyframes pulse{50%{box-shadow:0 0 0 4px rgba(141,255,160,.25)}}
+#record table{width:100%;border-collapse:collapse;font:12px var(--mono)} #record th{color:#6f7a72;font-weight:400;text-align:left;font-size:10.5px;letter-spacing:.14em;padding:2px 0} #record td{padding:2px 0;color:#fff} #record td:last-child{color:var(--hud)}
+#record .tot{color:#9fb8a5;font-size:11px;margin-top:6px}
+#end .res .rec{font:700 12px var(--mono);letter-spacing:.16em;color:#fff;background:#1d5b2a;padding:3px 8px;vertical-align:middle;margin-left:8px}
 #load{font:12px var(--mono);color:var(--hudDim);margin-top:8px;min-height:1em}
 .credits{font:10.5px/1.5 var(--mono);color:#6d7b70;margin-top:14px}
 #end{align-items:center}
@@ -120,6 +133,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
 <canvas id="hud"></canvas>
 <div id="radio"></div>
 <div id="caption"></div>
+<div id="brief"></div>
 <div id="obj" class="hidden"><div id="objl"></div></div>
 
 <div id="title" class="screen">
@@ -188,24 +202,30 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
             <div class="note">Changing graphics reloads the page.</div>
           </div>
           <div class="set snd" style="margin-top:10px">
+            <label>DIFFICULTY</label><select data-snd="diff"><option value="easy">Easy · slower, more forgiving</option><option value="normal" selected>Normal</option><option value="hard">Hard · they hear, see and reach more</option></select>
             <label>MASTER</label><input type="range" min="0" max="100" data-snd="master"><output data-sndv="master"></output>
             <label>MUSIC</label><input type="range" min="0" max="100" data-snd="music"><output data-sndv="music"></output>
             <label>EFFECTS</label><input type="range" min="0" max="100" data-snd="fx"><output data-sndv="fx"></output>
             <label>SCORE</label><select data-snd="score"><option value="auto">Full score: Eyes Down + themes</option><option value="eyesdown">Eyes Down only (ambient)</option><option value="classic">Hammer Down theme in flight</option><option value="off">No music</option></select>
           </div>
         </details>
+        <details open>
+          <summary>SERVICE RECORD</summary>
+          <div id="record"></div>
+        </details>
         <button class="btn hidden" id="resume0">RESUME OPERATION <span></span></button>
         <button class="btn" id="go" disabled>LOADING…</button>
         <div id="load"></div>
-        <div class="credits">Models: SCP-096, 173, 106, 939 and the guard by ThatJamGuy · SCP-682 by cg097 · SCP-173 crate by SCPGames · UH-60M by Yi Tsung Lee (all CC BY 4.0) · Poly Haven trees, rocks, props, textures and HDRI (CC0) · military base by Oxygen3D (CC BY 4.0) · SCP sounds from SCP – Containment Breach by Regalis and contributors (CC BY-SA 3.0). SCP Foundation content is CC BY-SA 3.0. Original music. Full list in CREDITS.md.</div>
+        <div class="credits">Models: SCP-096, 173, 106, 939 and the guard by ThatJamGuy · SCP-682 by cg097 · UH-60M by Yi Tsung Lee (all CC BY 4.0) · Poly Haven trees, rocks, props, textures and HDRI (CC0) · military base by Oxygen3D (CC BY 4.0) · SCP sounds from SCP – Containment Breach by Regalis and contributors (CC BY-SA 3.0). SCP Foundation content is CC BY-SA 3.0. Original music. Full list in CREDITS.md.</div>
       </div>
     </div>
   </div>
 </div>
 
 <div id="pause" class="screen hidden"><div class="ato"><h1>PAUSED</h1><div class="sub">SCP GAMES · HAMMER DOWN</div>
-  <h3>SOUND</h3>
+  <h3>SETTINGS</h3>
   <div class="set snd">
+    <label>DIFFICULTY</label><select data-snd="diff"><option value="easy">Easy · slower, more forgiving</option><option value="normal" selected>Normal</option><option value="hard">Hard · they hear, see and reach more</option></select>
     <label>MASTER</label><input type="range" min="0" max="100" data-snd="master"><output data-sndv="master"></output>
     <label>MUSIC</label><input type="range" min="0" max="100" data-snd="music"><output data-sndv="music"></output>
     <label>EFFECTS</label><input type="range" min="0" max="100" data-snd="fx"><output data-sndv="fx"></output>
