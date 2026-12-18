@@ -13,6 +13,9 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
 const G = 9.81, FT = 3.28084, KT = 1.94384;
 const QS = new URLSearchParams(location.search);
+// shared by the procedural posing (operators, the transport survivor)
+const _dq = new THREE.Quaternion(), _dq2 = new THREE.Quaternion(), _pq = new THREE.Quaternion();
+const AX = new V3(1, 0, 0), AY = new V3(0, 1, 0), AZ = new V3(0, 0, 1);
 
 // ───────────────────────────── terrain ─────────────────────────────
 function hash2(i, j) { let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; }
@@ -970,6 +973,28 @@ function eyeMaterial(old) {
   const t = old.map; t.colorSpace = THREE.SRGBColorSpace;
   return new THREE.MeshPhysicalMaterial({ name: 'eyes', map: t, color: 0xd8d2cc, roughness: 0.25, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1, side: THREE.DoubleSide });
 }
+function buildCrewman(src) {
+  const g = fitModel(src, 1.8); g.updateMatrixWorld(true);
+  src.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; if (!o.isBone) return; const k = o.name.replace(/^mixamorig:?/, '').replace(/_\d+$/, ''); o.userData.rest = o.quaternion.clone(); o.userData.P = o.parent.getWorldQuaternion(new THREE.Quaternion()); crew.bones[k] = o; });
+  // crouched against the cab, knees up, forearms over his eyes, head down
+  const m = crew;
+  poseBone(m, 'LeftUpLeg', AX, -1.45, AZ, -0.15); poseBone(m, 'RightUpLeg', AX, -1.45, AZ, 0.15);
+  poseBone(m, 'LeftLeg', AX, 2.1); poseBone(m, 'RightLeg', AX, 2.1);
+  poseBone(m, 'Spine', AX, 0.35); poseBone(m, 'Spine1', AX, 0.25); poseBone(m, 'Neck', AX, 0.45);
+  // (this copy is still in T-pose: drop the arms to the sides first, then bring them up over the face)
+  poseBone(m, 'LeftArm', AX, -2.15, AZ, -1.3); poseBone(m, 'RightArm', AX, -2.15, AZ, 1.3);
+  poseBone(m, 'LeftForeArm', AX, -2.1); poseBone(m, 'RightForeArm', AX, -2.1);
+  const x = TGT.x + 19.5, z = TGT.z + 26.5; crew.pos.set(x, H(x, z), z);
+  g.position.set(x, crew.pos.y - 0.62, z); g.rotation.y = Math.atan2(x - TGT.x, z - TGT.z);   // back to it
+  crew.g = g; scene.add(g);
+}
+function stepCrewman(dt) {
+  const g = crew.g; if (!g) return;
+  if (!crew.alive) { crew.fall = Math.min(1, crew.fall + dt * 2.2); g.rotation.z = Math.PI / 2 * 0.9 * crew.fall; return; }
+  g.rotation.z = (Math.random() - 0.5) * 0.02; g.rotation.x = (Math.random() - 0.5) * 0.015;      // shaking
+  const near = Math.min(camera.position.distanceTo(crew.pos), heli.pos.distanceTo(crew.pos));
+  if (!crew.warned && near < 140 && running) { crew.warned = true; radio('There\'s a survivor behind the cab! One of the transport crew, hands over his eyes. Leave him, he\'s not looking.', 'HAMMER ACTUAL'); }
+}
 // world-space placement (model at the origin, facing +Z, rest pose) → a child of the bone, so it rides the skeleton
 function attachToBone(bone, obj, pos, eul) {
   bone.updateMatrixWorld(true);
@@ -1082,7 +1107,9 @@ function updHeadPos() { if (s096.head) s096.head.getWorldPosition(headPos); else
 
 // ───────────────────────────── MTF Nu-7 team ─────────────────────────────
 const team = [];
+const crew = { alive: true, state: 'hiding', pos: new V3(), g: null, bones: {}, fall: 0, slot: -1, warned: false };
 (function buildTeam() {
+  const crewSrc = SkeletonUtils.clone(gGuard.scene);              // before the team's camo and kit: the transport crew wear Foundation security whites
   const tpl = gGuard.scene; tpl.updateMatrixWorld(true);
   tpl.traverse((o) => {
     if (o.isBone && /LeftArm(_|$)/.test(o.name.replace('mixamorig', ''))) rotateBoneWorld(o, new V3(0, 0, 1), -1.25);
@@ -1098,6 +1125,7 @@ const team = [];
   });
   const blindTpl = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.075, 0.3), new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: 1 }));
   const kit = mtfKit();
+  buildCrewman(crewSrc);
   for (let i = 0; i < 6; i++) {
     const c = SkeletonUtils.clone(tpl);
     const g = fitModel(c, 1.82);
@@ -1105,7 +1133,13 @@ const team = [];
     if (chest) {
       g.updateMatrixWorld(true);
       // slung carbine across the chest, muzzle down to the left; radio pack + antenna on the back; unit patch on the chest
-      attachToBone(chest, kit.rifle.clone(), new V3(0.02, 1.12, 0.2), new THREE.Euler(0.15, 0.1, -0.95));
+      const rifle = kit.rifle.clone(); attachToBone(chest, rifle, new V3(0.08, 1.1, 0.34), new THREE.Euler(0, -Math.PI / 2, -0.55));   // low ready: muzzle forward and down
+      const low = { p: rifle.position.clone(), q: rifle.quaternion.clone() };
+      const tmp = new THREE.Object3D(); attachToBone(chest, tmp, new V3(0.14, 1.45, 0.42), new THREE.Euler(0, -Math.PI / 2, 0.02));                 // shouldered: level, aimed ahead
+      const aim = { p: tmp.position.clone(), q: tmp.quaternion.clone() }; chest.remove(tmp);
+      const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(1, 0.75, 0.35).multiplyScalar(7), blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+      flash.position.set(0.56, 0.005, 0); flash.scale.setScalar(0.45); flash.visible = false; rifle.add(flash);
+      c.userData.gun = { rifle, low, aim, flash, k: 0 };
       attachToBone(chest, kit.pack.clone(), new V3(0, 1.3, -0.2), new THREE.Euler(0, 0, 0));
       attachToBone(chest, kit.patch.clone(), new V3(0.11, 1.42, 0.165), new THREE.Euler(-0.1, 0, 0));
     }
@@ -1116,7 +1150,7 @@ const team = [];
     c.traverse((o) => { if (!o.isBone) return; const k = o.name.replace(/^mixamorig:?/, '').replace(/_\d+$/, ''); if (!/^(Hips|Spine|Spine1|Spine2|Neck|LeftArm|LeftForeArm|RightArm|RightForeArm|LeftUpLeg|LeftLeg|LeftFoot|RightUpLeg|RightLeg|RightFoot)$/.test(k)) return;
       o.userData.rest = o.quaternion.clone(); o.userData.P = o.parent.getWorldQuaternion(new THREE.Quaternion()); bones[k] = o; });
     g.visible = false; scene.add(g);
-    team.push({ g, head, blind, bones, pos: new V3(), state: 'aboard', phase: Math.random() * 6, slot: i, moving: 0 });
+    team.push({ g, head, blind, bones, pos: new V3(), state: 'aboard', phase: Math.random() * 6, slot: i, moving: 0, gun: c.userData.gun, look: 0, fireT: Math.random(), fall: 0, alive: true });
   }
 })();
 // on foot: after you set down, you're Hammer-1 on point with SCRAMBLE goggles, an M4 and the hood
@@ -1219,7 +1253,7 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); if
 // ───────────────────────────── audio ─────────────────────────────
 const audio = { ctx: null, buf: {}, nodes: {}, muted: false };
 // start pulling the score down while the player reads the briefing (it's big; it never blocks BEGIN)
-const musicFetch = QS.has('mute') ? {} : Object.fromEntries(['hammer-down.flac', 'on-point.flac'].map((f) => [f, fetch('./assets/music/' + f).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })]));
+const musicFetch = QS.has('mute') ? {} : Object.fromEntries(['hammer-down.flac', 'on-point.flac', 'chase.flac'].map((f) => [f, fetch('./assets/music/' + f).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })]));
 Object.values(musicFetch).forEach((p) => p.catch(() => {}));
 async function startAudio(muted) {
   audio.muted = muted; if (muted) return;
@@ -1255,9 +1289,9 @@ async function startAudio(muted) {
   // the two cues ship pre-rendered as lossless FLAC (sample-exact, so the loops are seamless); prefetched from the title screen
   const cue = (file, kind) => (musicFetch[file] || fetch('./assets/music/' + file).then((r) => r.arrayBuffer()))
     .then((ab) => ctx.decodeAudioData(ab)).catch((e) => { console.warn('music file', file, e); return renderMusic(kind); });
-  Promise.all([cue('hammer-down.flac', 'flight'), cue('on-point.flac', 'mtf')]).then(([fb, mb]) => {
+  Promise.all([cue('hammer-down.flac', 'flight'), cue('on-point.flac', 'mtf'), cue('chase.flac', 'chase')]).then(([fb, mb, cb]) => {
     const mk = (buf) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; const g = ctx.createGain(); g.gain.value = 0; s.connect(g).connect(bgm); s.start(); return { s, g }; };
-    audio.tracks = { flight: mk(fb), mtf: mk(mb) };
+    audio.tracks = { flight: mk(fb), mtf: mk(mb), chase: mk(cb) };
   }).catch((e) => console.warn('music', e));
   audio.score = new Score(ctx, mus);   // follows the mission stage; steps aside for 096's own score when it screams
   // its quiet sobbing, heard when you're near it (muffled from inside the cabin)
@@ -1315,6 +1349,9 @@ function updateAudio(dt, airspeed) {
     const wF = calm && !foot.active ? (mission.stage === 'preflight' ? 0.4 : 0.9) : 0, wM = calm && foot.active ? 0.62 : 0;
     audio.tracks.flight.g.gain.setTargetAtTime(wF, t, wF > audio.tracks.flight.g.gain.value ? 2.2 : 0.6);
     audio.tracks.mtf.g.gain.setTargetAtTime(wM, t, wM > audio.tracks.mtf.g.gain.value ? 1.6 : 0.6);
+    // the chase cue slams in the moment it starts running, and stays until it's over
+    const wC = !mission.ended && s096.state === 'run' && scare.t < 0 ? 1.0 : 0;
+    if (audio.tracks.chase) audio.tracks.chase.g.gain.setTargetAtTime(wC, t, wC ? 0.05 : 0.8);
   }
   // the scream: louder and a little higher as it closes in
   if (audio.shriek) {
@@ -1406,12 +1443,13 @@ const musicLoop = (buf, loop, vol = 1, when = 0) => { const ctx = audio.ctx, s =
 //   'mtf'    "On Point"     E phrygian, 76 bpm, 24 bars: heartbeat, drone, tritone piano figure, clock, string clusters, brass falls
 // Rendered with a tail folded back onto the start so the loop point is seamless.
 async function renderMusic(kind) {
-  const sr = 44100, flight = kind === 'flight', bpm = flight ? 100 : 76, beat = 60 / bpm, bar = beat * 4, bars = flight ? 48 : 24, L = bars * bar;
+  const CFG = { flight: [100, 48, 9], mtf: [76, 24, 17], chase: [152, 16, 6] }[kind];
+  const sr = 44100, flight = kind === 'flight', chase = kind === 'chase', bpm = CFG[0], beat = 60 / bpm, bar = beat * 4, bars = CFG[1], L = bars * bar;
   // Chrome's offline renderer walks every scheduled node on every block, started or not, so the score is rendered in 4-bar windows
   // (each with only its own notes plus a tail long enough for its longest note and the reverb) and summed. Reverb is linear: same result.
-  const WIN = bar * 4, TAILW = flight ? 9 : 17, nWin = Math.ceil(bars / 4), LONG_TAIL = 5;
+  const WIN = bar * 4, TAILW = CFG[2], nWin = Math.ceil(bars / 4), LONG_TAIL = 5;
   const mixL = new Float32Array(Math.ceil((L + Math.max(TAILW, LONG_TAIL) + 1) * sr)), mixR = new Float32Array(mixL.length);
-  let si = flight ? 77 : 99; const rndi = () => (si = (si * 16807) % 2147483647) / 2147483647;          // per-note grain (detune, noise offsets)
+  let si = flight ? 77 : chase ? 55 : 99; const rndi = () => (si = (si * 16807) % 2147483647) / 2147483647;          // per-note grain (detune, noise offsets)
   const irN = Math.floor(sr * 3.6), ir = [new Float32Array(irN), new Float32Array(irN)];
   for (let c = 0; c < 2; c++) for (let i = 0; i < irN; i++) ir[c][i] = (rndi() * 2 - 1) * Math.pow(1 - i / irN, 2.2) * (i < sr * 0.012 ? i / (sr * 0.012) : 1);
   const noiseData = new Float32Array(sr * 2); for (let i = 0; i < noiseData.length; i++) noiseData[i] = rndi() * 2 - 1;
@@ -1420,7 +1458,7 @@ async function renderMusic(kind) {
   for (let pass = -1; pass < nWin; pass++) {
     const ws = pass < 0 ? 0 : pass * WIN, len = pass < 0 ? L + LONG_TAIL : WIN + TAILW;
     const oc = new OfflineAudioContext(2, Math.ceil(len * sr), sr);
-    let ss = flight ? 1907 : 4421; const rnd = () => (ss = (ss * 16807) % 2147483647) / 2147483647;   // the composition's choices: identical every pass
+    let ss = flight ? 1907 : chase ? 6007 : 4421; const rnd = () => (ss = (ss * 16807) % 2147483647) / 2147483647;   // the composition's choices: identical every pass
     const W = (t) => (pass >= 0 && t >= ws && t < ws + WIN ? t - ws : null);
     const hum = (t) => Math.max(0, t + (rnd() - 0.5) * 0.014);
     const vel = (v) => v * (0.84 + rnd() * 0.3);
@@ -1481,7 +1519,30 @@ async function renderMusic(kind) {
     const drone = (m, v, cutoff, type = 'sine') => { if (pass !== -1) return; const o = oc.createOscillator(); o.type = type; o.frequency.value = mtof(m); const f = oc.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cutoff; const g = oc.createGain(); env(g, 0, v, LONG_TAIL, L + LONG_TAIL - 0.1, LONG_TAIL); o.connect(f).connect(g); out(g, 0.2); o.start(0); o.stop(L + LONG_TAIL); const l = oc.createOscillator(); l.frequency.value = 0.07; const lg = oc.createGain(); lg.gain.value = cutoff * 0.35; l.connect(lg).connect(f.frequency); l.start(0); l.stop(L + LONG_TAIL); };
     const at = (b, bt = 0) => b * bar + bt * beat;
 
-    if (flight) {
+    if (chase) {
+      // E phrygian at 152: the half step E–F grinding under everything
+      for (let b = 0; b < bars; b++) {
+        const half = b >= 8, t0 = at(b);
+        const ost = [0, 0, 1, 0, 0, 1, 0, 6, 0, 0, 1, 0, 3, 1, 0, -1];
+        for (let i = 0; i < 16; i++) spicc(hum(at(b, i / 4)), 40 + ost[i], vel(0.1 * (i % 4 === 0 ? 1.3 : 1)), -0.2, 0.11);
+        for (let i = 0; i < 16; i++) spicc(hum(at(b, i / 4)), 28 + ost[i], vel(0.06), 0.2, 0.1);
+        // drums: 8ths on the low drum, accents, a tom fill every fourth bar
+        for (let i = 0; i < 8; i++) taiko(hum(at(b, i / 2)), vel(i % 2 ? 0.28 : 0.5), i % 4 === 3 ? 1.2 : 1);
+        if (b % 4 === 3) for (let i = 0; i < 8; i++) taiko(at(b, 2 + i / 4), 0.25 + i * 0.04, 1.35 + i * 0.06);
+        snare(hum(at(b, 1)), vel(0.12)); snare(hum(at(b, 3)), vel(0.13)); if (half) { snare(hum(at(b, 2.5)), vel(0.06)); snare(hum(at(b, 3.75)), vel(0.07)); }
+        for (let i = 0; i < 16; i++) noise(hum(at(b, i / 4)), 0.035, { type: 'highpass', freq: 8200, vol: i % 4 === 0 ? 0.04 : 0.02, wet: 0.04, pan: i % 2 ? 0.4 : -0.4 });
+        // brass stabs: E, F and B♭ stacked
+        for (const bt of [0, 1.5, 2.5]) for (const m of [52, 53, 58]) horn(hum(at(b, bt)), m, beat * 0.45, vel(half ? 0.05 : 0.04), (m - 54) * 0.1);
+        // shrieking strings: a glissando swell every two bars, higher in the second half
+        if (b % 2 === 0) { const T = W(t0); if (T !== null) for (const [m, pan] of [[88, -0.4], [89, 0.4], [94, 0]]) { const g = oc.createGain(); env(g, T, half ? 0.022 : 0.016, bar * 1.6, bar * 2, 0.3); const f = oc.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 6000; f.connect(g);
+          for (const dc of [-10, 10]) { const o = oc.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(mtof(m - 12), T); o.frequency.exponentialRampToValueAtTime(mtof(m + (half ? 5 : 2)), T + bar * 2); o.detune.value = dc; o.connect(f); o.start(T); o.stop(T + bar * 2 + 0.1); }
+          out(g, 0.7, pan); } }
+        // sub drop on every bar
+        thump(at(b), 62, 26, 1.2, half ? 0.5 : 0.4, 0.1);
+        if (b === 7 || b === 15) noise(t0, bar, { type: 'highpass', freq: 400, sweepTo: 9000, vol: 0.09, swell: true, wet: 0.4 });
+        if (b === 0 || b === 8) { noise(t0, 2.4, { type: 'highpass', freq: 4000, vol: 0.1, wet: 0.5 }); timp(t0, 40, 0.5); }
+      }
+    } else if (flight) {
       const H = [
         [38, [57, 62, 65]], [38, [57, 62, 65]], [36, [55, 60, 64]], [36, [55, 60, 64]], [34, [53, 58, 62]], [34, [53, 58, 62]], [33, [52, 57, 62]], [33, [52, 57, 61]],   // Dm Dm/C Bbmaj Asus→A
         [38, [57, 62, 65]], [41, [57, 60, 65]], [39, [55, 58, 63]], [33, [52, 55, 61]],                                                                                 // Dm F Eb(♭II) A7
@@ -1531,7 +1592,7 @@ async function renderMusic(kind) {
         if (b === 11 || b === 19) noise(t0, bar, { freq: 1200, q: 9, sweepTo: 5200, vol: 0.03, wet: 0.5, swell: true });
       }
     }
-    if (pass >= 0 || !flight) {
+    if (pass >= 0 || kind === 'mtf') {
       const r = await oc.startRendering(), off = Math.round(ws * sr), A = r.getChannelData(0), B = r.getChannelData(1);
       for (let i = 0; i < A.length && off + i < mixL.length; i++) { mixL[off + i] += A[i]; mixR[off + i] += B[i]; }
     }
@@ -1568,7 +1629,7 @@ function startChase() {
   startShriek();
   if (!audio.ctx || audio.chase || !audio.buf.s96chase) return;
   if (audio.angered) { audio.angered.g.gain.setTargetAtTime(0, audio.ctx.currentTime, 0.6); }
-  audio.chase = musicLoop(audio.buf.s96chase, true, 1);
+  audio.chase = musicLoop(audio.buf.s96chase, true, 0.35);
 }
 
 // ───────────────────────────── radio + objectives ─────────────────────────────
@@ -1877,18 +1938,23 @@ function step096(dt) {
     r.rotation.y = s096.yaw;
   } else if (s096.state === 'panic') {
     s096.panicT += dt;
-    if (s096.panicT > 13) { s096.state = 'run'; s096.runT = 0; play096('Run', 0.4); startChase(); radio('It\'s moving. It\'s coming for the aircraft!', 'HAMMER ACTUAL', 'red'); }
+    if (s096.panicT > (s096.rampage ? 3.5 : 13)) { s096.state = 'run'; s096.runT = 0; play096('Run', 0.4); startChase(); radio(s096.rampage ? 'It\'s going for the team. It\'s going for ALL of us!' : 'It\'s moving. It\'s coming for the aircraft!', 'HAMMER ACTUAL', 'red'); }
   } else if (s096.state === 'run') {
-    const prey = foot.active ? foot.pos : heli.pos;
+    // whoever it is after; on a rampage, the nearest living person on the ground, then you
+    const living = victims();
+    let prey = foot.active ? foot.pos : heli.pos, preyV = null;
+    if (s096.rampage && living.length) { let bd = Infinity; for (const v of living) { const dd = v.pos.distanceTo(r.position); if (dd < bd) { bd = dd; preyV = v; } } prey = preyV.pos; }
+    // anyone in its way dies
+    for (const v of living) if (Math.hypot(v.pos.x - r.position.x, v.pos.z - r.position.z) < 2.4) killVictim(v);
     const to = new V3(prey.x - r.position.x, 0, prey.z - r.position.z); const d = to.length();
     s096.runT = (s096.runT || 0) + dt;
     const v = lerp(45, 95, smooth(0, 3.5, s096.runT));          // bolts off at ~160 km/h and tops out around 340 km/h
-    const stopAt = foot.active ? 0.8 : 5;
+    const stopAt = preyV || foot.active ? 0.8 : 5;
     if (d > stopAt + 1) { to.divideScalar(d); r.position.addScaledVector(to, Math.min(d - stopAt, v * dt)); r.rotation.y = Math.atan2(to.x, to.z); }
     r.position.y = H(r.position.x, r.position.z);
     const agl = heli.pos.y - H(heli.pos.x, heli.pos.z);
-    if (foot.active && d < 3.2 && !mission.ended && scare.t < 0) startJumpscare(heli.ai ? 'Left behind. SCP-096 reached Hammer-1' : 'SCP-096 reached Hammer-1');
-    if (!foot.active && d < 14 && agl < 45 && !mission.ended && scare.t < 0) { heli.crashed = true; heli.col = 0; startJumpscare('SCP-096 reached the aircraft'); }
+    if (!preyV && foot.active && d < 3.2 && !mission.ended && scare.t < 0) startJumpscare(heli.ai ? 'Left behind. SCP-096 reached Hammer-1' : 'SCP-096 reached Hammer-1');
+    if (!preyV && !foot.active && d < 14 && agl < 45 && !mission.ended && scare.t < 0) { heli.crashed = true; heli.col = 0; startJumpscare('SCP-096 reached the aircraft'); }
     if (d < 30) play096('Attack', 0.3); else play096('Run', 0.3);
   }
   // hood follows the head
@@ -1907,7 +1973,7 @@ function crewDecision(dt) {
     heli.ai = true; heli.aiT = 0; heli.hover = false; heli.altHold = null;
     const away = new V3(heli.pos.x - s096.root.position.x, 0, heli.pos.z - s096.root.position.z); if (away.lengthSq() < 1) away.set(0, 0, 1);
     heli.aiDir = away.normalize();
-    team.forEach((m) => { if (m.slot !== 0 && m.state !== 'aboard') m.state = 'aboard'; });
+    team.forEach((m) => { if (m.slot !== 0 && m.alive && m.state !== 'aboard' && m.state !== 'dead' && m.pos.distanceTo(heli.pos) < 8) m.state = 'aboard'; });   // only those who made it to the door
     radio('We\'re lifting! I\'m sorry, Hammer-1. I\'m sorry.', 'HAMMER 2', 'red');
   }
 }
@@ -1932,7 +1998,7 @@ function startJumpscare(reason) {
   if (audio.ctx) {
     const ctx = audio.ctx, now = ctx.currentTime;
     if (audio.shriek) audio.shriek.g.gain.setTargetAtTime(0, now, 0.02);
-    if (audio.tracks) { audio.tracks.flight.g.gain.setTargetAtTime(0, now, 0.02); audio.tracks.mtf.g.gain.setTargetAtTime(0, now, 0.02); }
+    if (audio.tracks) for (const tr of Object.values(audio.tracks)) tr.g.gain.setTargetAtTime(0, now, 0.02);
     if (audio.chase) audio.chase.g.gain.setTargetAtTime(0, now, 0.05);
     const buf = audio.buf.s96scream || audio.buf.s96trig;
     if (buf) { const s = ctx.createBufferSource(); s.buffer = buf; s.playbackRate.value = 1.08; const g = ctx.createGain(); g.gain.value = 3.2; s.connect(g).connect(audio.nodes.scream); s.start(now, Math.min(2.8, buf.duration - 2)); s.stop(now + 2.2); }
@@ -1976,6 +2042,20 @@ function stepJumpscare(dt) {
   const k = 1 - smooth(0.9, 1.7, scare.t);
   camera.rotateZ((Math.random() - 0.5) * 0.09 * k); camera.rotateX((Math.random() - 0.5) * 0.06 * k);
   if (scare.t > 1.9 && !mission.ended) endMission(false, scare.reason);
+}
+// everyone on the ground who can die: the team (not aboard) and the transport survivor
+function victims() {
+  const v = team.filter((m) => m.alive && m.state !== 'aboard' && m.state !== 'player' && m.state !== 'dead');
+  if (crew.alive) v.push(crew);
+  return v;
+}
+function killVictim(v) {
+  if (!v.alive) return;
+  v.alive = false; v.state = 'dead'; v.fall = 0; mission.deaths = (mission.deaths || 0) + 1;
+  if (v.gun) v.gun.flash.visible = false;
+  const who = v === crew ? 'The driver' : `Hammer-${v.slot + 1}`;
+  radio(`${who} is down! ${who} is DOWN!`, v === crew ? 'HAMMER-1' : 'HAMMER ACTUAL', 'red');
+  if (audio.ctx) { const n = Math.floor(audio.ctx.sampleRate * 0.5), b = audio.ctx.createBuffer(1, n, audio.ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) { const t = i / audio.ctx.sampleRate; d[i] = (Math.random() * 2 - 1) * Math.exp(-t * 14) + Math.sin(2 * Math.PI * 70 * t) * Math.exp(-t * 9) * 0.7; } const s = audio.ctx.createBufferSource(); s.buffer = b; const g = audio.ctx.createGain(); g.gain.value = clamp(40 / Math.max(40, camera.position.distanceTo(v.pos)), 0.05, 1) * 1.4; s.connect(g).connect(audio.nodes.master); s.start(); }
 }
 function trigger096(src) {
   if (s096.state !== 'sit') return;
@@ -2042,14 +2122,17 @@ function fireM4() {
   // rounds do nothing to it. They do make it look up.
   const dir = new V3(0, 0, -1).applyQuaternion(camera.quaternion), hp = updHeadPos().clone().add(new V3(0, -0.6, 0));
   const rel = hp.clone().sub(camera.position), along = rel.dot(dir), miss = rel.clone().addScaledVector(dir, -along).length();
-  if (along > 0 && along < 500 && miss < 1.4 && s096.state === 'sit') { radio('Rounds on target. No effect. It\'s screaming!', 'HAMMER ACTUAL', 'red'); trigger096('point man, after the shots'); }
+  if (along > 0 && along < 500 && miss < 1.4 && s096.state === 'bagged') {
+    radio('CEASE FIRE! It\'s tearing at the hood... IT TORE THE HOOD OFF!', 'HAMMER ACTUAL', 'red');
+    s096.bag.visible = false; s096.state = 'sit'; s096.rampage = true; mission.stage = 'team'; trigger096('point man, after the shots');
+  } else if (along > 0 && along < 500 && miss < 1.4 && s096.state === 'sit') { radio('Rounds on target. No effect. It\'s screaming!', 'HAMMER ACTUAL', 'red'); trigger096('point man, after the shots'); }
   else if (s096.state === 'sit' && Math.hypot(rel.x, rel.z) < 60 && Math.random() < 0.35) radio('Cease fire! Bullets don\'t touch it. You\'ll only make it turn.', 'HAMMER ACTUAL', 'red');
 }
-function gunshot() {
+function gunshot(vol = 1) {
   if (!audio.ctx) return; const ctx = audio.ctx, n = Math.floor(ctx.sampleRate * 0.35);
   const b = ctx.createBuffer(1, n, ctx.sampleRate), dd = b.getChannelData(0);
   for (let i = 0; i < n; i++) { const t = i / ctx.sampleRate; dd[i] = (Math.random() * 2 - 1) * Math.exp(-t * 22) + Math.sin(t * 2 * Math.PI * 70) * Math.exp(-t * 14) * 0.6; }
-  const s = ctx.createBufferSource(); s.buffer = b; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 3800; const g = ctx.createGain(); g.gain.value = 1.2;
+  const s = ctx.createBufferSource(); s.buffer = b; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1200 + 2600 * vol; const g = ctx.createGain(); g.gain.value = 1.2 * vol;
   s.connect(f).connect(g).connect(audio.nodes.master); s.start();
 }
 function stepFoot(dt) {
@@ -2149,8 +2232,6 @@ function drawFootHud(g, W, Hh, d) {
 }
 
 // procedural gait, all in the character's own frame (+Z forward, +X across): forward swing is a negative turn about X
-const _dq = new THREE.Quaternion(), _dq2 = new THREE.Quaternion(), _pq = new THREE.Quaternion();
-const AX = new V3(1, 0, 0), AY = new V3(0, 1, 0), AZ = new V3(0, 0, 1);
 function poseBone(m, name, ax, ang, ax2, ang2) {
   const b = m.bones[name]; if (!b) return;
   _dq.setFromAxisAngle(ax, ang); if (ax2) _dq.multiply(_dq2.setFromAxisAngle(ax2, ang2));
@@ -2179,6 +2260,11 @@ function poseOperator(m, dt) {
   } else if (m.slot === 0) {                       // carrying the folded hood out in front
     poseBone(m, 'LeftArm', AX, -0.75 + 0.05 * sf * w, AZ, -0.12); poseBone(m, 'RightArm', AX, -0.75 - 0.05 * sf * w, AZ, 0.12);
     poseBone(m, 'LeftForeArm', AX, -0.9); poseBone(m, 'RightForeArm', AX, -0.9);
+  } else if (m.gun) {                              // jumpy low ready; shoulder it and fire when it snaps
+    const k = m.gun.k;
+    poseBone(m, 'LeftArm', AX, lerp(-0.85, -1.35, k), AZ, lerp(-0.35, -0.5, k)); poseBone(m, 'LeftForeArm', AX, lerp(-0.55, -0.35, k));
+    poseBone(m, 'RightArm', AX, lerp(-0.45, -0.85, k), AZ, lerp(0.35, 0.75, k)); poseBone(m, 'RightForeArm', AX, lerp(-1.1, -1.35, k));
+    poseBone(m, 'Neck', AY, m.look, AX, 0.08);      // head snapping toward every sound
   } else {                                         // blind: left hand out feeling the way, right arm swinging
     poseBone(m, 'LeftArm', AX, (-0.95 + 0.06 * sf) * w - 0.05, AZ, -0.1 * w);
     poseBone(m, 'LeftForeArm', AX, -0.35 * w);
@@ -2186,10 +2272,30 @@ function poseOperator(m, dt) {
     poseBone(m, 'RightForeArm', AX, (-0.25 - 0.15 * Math.max(0, -sf)) * w);
   }
 }
+// operators: twitchy heads; when it snaps, everyone on the ground turns, shoulders their rifle and fires in bursts. It doesn't care.
+function teamNerves(m, dt) {
+  if (!m.gun) return;
+  const enraged = s096.state === 'panic' || s096.state === 'run';
+  m.gun.k += ((enraged ? 1 : 0) - m.gun.k) * Math.min(1, dt * 6);
+  const g = m.gun, rp = g.rifle;
+  rp.position.lerpVectors(g.low.p, g.aim.p, g.k); rp.quaternion.slerpQuaternions(g.low.q, g.aim.q, g.k);
+  if (!enraged) { m.look += ((Math.sin(mission.t * 0.7 + m.slot * 2.1) > 0.85 ? Math.sin(m.slot * 7.3 + Math.floor(mission.t * 0.7)) * 0.8 : 0) - m.look) * Math.min(1, dt * 8); g.flash.visible = false; return; }
+  m.look *= 1 - Math.min(1, dt * 6);
+  // face it
+  const to = s096.root.position.clone().sub(m.pos); if (m.state !== 'retreat' || m.moving < 0.3) m.g.rotation.y = Math.atan2(to.x, to.z);
+  // bursts
+  m.fireT -= dt;
+  if (m.fireT <= 0 && g.k > 0.8) {
+    const burst = (m.fireT < -0.4); m.fireT = burst ? 0.5 + Math.random() * 0.9 : 0.09 + Math.random() * 0.05;
+    if (!burst) { g.flash.visible = true; g.flash.material.rotation = Math.random() * 6; m.flashT = 0.045; const d = camera.position.distanceTo(m.pos); if (d < 600) gunshot(clamp(30 / Math.max(30, d), 0.05, 1)); }
+  }
+  m.flashT = (m.flashT || 0) - dt; if (m.flashT <= 0) g.flash.visible = false;
+}
 function stepTeam(dt) {
   const tp = s096.root.position;
   for (const m of team) {
     if (m.state === 'aboard' || m.state === 'player') { m.g.visible = false; m.blind.visible = false; continue; }
+    if (m.state === 'dead') { m.g.visible = true; m.fall = Math.min(1, m.fall + dt * 2.2); m.g.rotation.x = -Math.PI / 2 * 0.96 * (m.fall * m.fall * (3 - 2 * m.fall)); m.g.position.y = m.pos.y + 0.18 * m.fall; if (m.gun) m.gun.flash.visible = false; continue; }
     m.g.visible = true; m.blind.visible = false;
     let goal = null, speed = 2.0;
     if (m.state === 'walk' || m.state === 'hood') {
@@ -2203,6 +2309,7 @@ function stepTeam(dt) {
       if ((m.state === 'board' || m.state === 'retreat') && d < 4.5 && heli.landed) m.state = 'aboard';
     }
     if (!goal) m.moving = Math.max(0, m.moving - dt * 4);
+    teamNerves(m, dt);
     m.pos.y = H(m.pos.x, m.pos.z);
     m.g.position.set(m.pos.x, m.pos.y - 0.035 * m.moving + Math.abs(Math.cos(m.phase)) * 0.045 * m.moving, m.pos.z);
     poseOperator(m, dt);
@@ -2394,7 +2501,7 @@ function simulate(dt) {
   avert = !!key.KeyG;
   gust.lerp(new V3((vnoise(mission.t * 0.3, 1) - 0.5) * 4, 0, (vnoise(2, mission.t * 0.3) - 0.5) * 4), dt);
   const r = stepHeli(dt); if (r) info = r;
-  step096(dt); stepTeam(dt); stepMission(dt, info);
+  step096(dt); stepTeam(dt); stepCrewman(dt); stepMission(dt, info);
   // the rule
   const p = camPanel();
   expoMain = avert ? { e: 0, px: 0 } : exposureFrom(camera, innerHeight);
@@ -2519,6 +2626,7 @@ function endMission(ok, why) {
       <tr><td>Outcome</td><td>${why}</td></tr>
       <tr><td>Mission time</td><td>${mm}:${ss}</td></tr>
       <tr><td>Peak face exposure</td><td>${Math.round(heli.maxExpo)}%</td></tr>
+      <tr><td>Casualties</td><td>${mission.deaths ? mission.deaths + (mission.deaths === 1 ? ' killed' : ' killed') : 'none'}</td></tr>
       <tr><td>Insertion</td><td>${mission.deployedAt ? (mission.inWedge ? 'inside the subject\'s sightline' : 'behind the subject') : 'not completed'}</td></tr>
       <tr><td>Fuel remaining</td><td>${Math.floor(heli.fuel / 60)} min</td></tr>
       <tr><td>Crew rating</td><td>${grade()}</td></tr>
@@ -2533,7 +2641,7 @@ window.__game = {
   get exposure() { return exposure; }, get expo() { return { main: expoMain, cam: expoCam }; },
   step(sec = 1, dt = 1 / 30) { const n = Math.round(sec / dt); for (let i = 0; i < n; i++) simulate(dt); render(dt); return this.snap(); },
   snap() { return { stage: mission.stage, obj: mission.objIdx, t: +mission.t.toFixed(1), pos: heli.pos.toArray().map((v) => +v.toFixed(1)), agl: +(heli.pos.y - H(heli.pos.x, heli.pos.z)).toFixed(1), col: +heli.col.toFixed(2), landed: heli.landed, crashed: heli.crashed, s096: s096.state, face: Math.round(faceBearing()), exposure: +exposure.toFixed(1), ended: mission.ended, bag: +mission.bag.toFixed(2), board: +mission.board.toFixed(2), fuel: Math.round(heli.fuel) }; },
-  set debugCam(v) { debugCam = v; }, rotorClearance, crownRadiusAt, play096, renderScream, renderMusic, audio, foot, startFoot, fireM4, scare, startJumpscare, holdHeight(on) { heli.altHold = on ? Math.max(3, heli.pos.y - H(heli.pos.x, heli.pos.z)) : null; },
+  set debugCam(v) { debugCam = v; }, crew, victims, rotorClearance, crownRadiusAt, play096, renderScream, renderMusic, audio, foot, startFoot, fireM4, scare, startJumpscare, holdHeight(on) { heli.altHold = on ? Math.max(3, heli.pos.y - H(heli.pos.x, heli.pos.z)) : null; },
   trigger: trigger096, setFace(b) { s096.yaw = s096.yawTo = yawForBearing(b); s096.root.rotation.y = s096.yaw; },
 };
 requestAnimationFrame(frame);

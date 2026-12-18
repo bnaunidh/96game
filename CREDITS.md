@@ -43,7 +43,7 @@ Licensed CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/). Convert
 These five files stay under CC BY-SA 3.0.
 
 ## Music — original
-`assets/music/hammer-down.flac` ("Hammer Down", flying) and `assets/music/on-point.flac` ("On Point", on foot) were composed for this game and
+`assets/music/hammer-down.flac` ("Hammer Down", flying), `assets/music/on-point.flac` ("On Point", on foot) and `assets/music/chase.flac` ("Run", the chase) were composed for this game and
 rendered from code (`renderMusic` in src/main.js), with no samples. Turret servo sounds are synthesised too.
 
 ## Real models (round 2)
