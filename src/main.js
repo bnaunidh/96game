@@ -311,6 +311,35 @@ function rotateBoneWorld(bone, axis, ang) {
   bone.quaternion.premultiply(pq.clone().invert().multiply(dq).multiply(pq));
   bone.updateMatrixWorld(true);
 }
+// the Foundation emblem: heavy outer ring, small inner ring, three arrows pointing in at it
+function drawLogo(g, cx, cy, r, col = '#111') {
+  g.save(); g.strokeStyle = col; g.fillStyle = col;
+  g.lineWidth = r * 0.16; g.beginPath(); g.arc(cx, cy, r * 0.86, 0, Math.PI * 2); g.stroke();
+  g.lineWidth = r * 0.1; g.beginPath(); g.arc(cx, cy, r * 0.3, 0, Math.PI * 2); g.stroke();
+  for (let k = 0; k < 3; k++) {
+    const a = -Math.PI / 2 + k * Math.PI * 2 / 3, ux = Math.cos(a), uy = Math.sin(a), px = -uy, py = ux;
+    g.lineWidth = r * 0.13; g.beginPath(); g.moveTo(cx + ux * r * 1.0, cy + uy * r * 1.0); g.lineTo(cx + ux * r * 0.6, cy + uy * r * 0.6); g.stroke();
+    const tip = r * 0.4, base = r * 0.64, hw = r * 0.17;
+    g.beginPath(); g.moveTo(cx + ux * tip, cy + uy * tip); g.lineTo(cx + ux * base + px * hw, cy + uy * base + py * hw); g.lineTo(cx + ux * base - px * hw, cy + uy * base - py * hw); g.closePath(); g.fill();
+  }
+  g.restore();
+}
+function decal(tex, w, h, rough = 0.6) {
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.35, depthWrite: false, roughness: rough, polygonOffset: true, polygonOffsetFactor: -2 }));
+}
+// a Foundation notice board: black header with the emblem, then lines of text (a leading '!' makes a line red)
+function noticeTex(lines, w = 512, h = 320) {
+  return canvasTex(w, h, (g) => {
+    g.fillStyle = '#eceae3'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#141414'; g.fillRect(0, 0, w, h * 0.27);
+    drawLogo(g, h * 0.135, h * 0.135, h * 0.1, '#eceae3');
+    g.fillStyle = '#eceae3'; g.font = `bold ${h * 0.085}px Helvetica, Arial`; g.fillText('SCP FOUNDATION', h * 0.29, h * 0.12);
+    g.font = `${h * 0.05}px Helvetica, Arial`; g.fillText('SECURE · CONTAIN · PROTECT', h * 0.29, h * 0.2);
+    let y = h * 0.4;
+    for (const L of lines) { const red = L.startsWith('!'); g.fillStyle = red ? '#a01a12' : '#161616'; g.font = `bold ${h * (red ? 0.075 : 0.065)}px Helvetica, Arial`; g.fillText(red ? L.slice(1) : L, h * 0.06, y); y += h * 0.12; }
+    g.strokeStyle = '#141414'; g.lineWidth = 6; g.strokeRect(3, 3, w - 6, h - 6);
+  });
+}
 function canvasTex(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }
 
 // ───────────────────────────── trees ─────────────────────────────
@@ -607,14 +636,65 @@ let hazmats = [];
   const pad = new THREE.Mesh(new THREE.CylinderGeometry(14, 14.5, 0.5, 48), [new THREE.MeshStandardMaterial({ color: 0x77756f, roughness: 0.9 }), new THREE.MeshStandardMaterial({ map: padTex, roughness: 0.85 }), new THREE.MeshStandardMaterial({ color: 0x77756f })]);
   pad.position.set(FOB.x, FOB.y - 0.15, FOB.z); pad.receiveShadow = true; fob.add(pad);
   const olive = new THREE.MeshStandardMaterial({ color: 0x4d5238, roughness: 0.95 });
+  const tentLogo = canvasTex(256, 256, (g) => drawLogo(g, 128, 128, 104, '#1a1a17'));
   const tent = (x, z, ry) => {
     const t = new THREE.Group();
     const base = new THREE.Mesh(new THREE.BoxGeometry(6, 2.2, 10), olive); base.position.y = 1.1; t.add(base);
     const roof = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, 10, 3, 1, false), olive); roof.rotation.z = Math.PI / 2; roof.rotation.x = Math.PI / 2; roof.rotation.y = Math.PI / 2; roof.position.y = 2.6; roof.scale.set(1, 1, 0.55); t.add(roof);
+    for (const sd of [1, -1]) { const lg = decal(tentLogo, 1.5, 1.5, 0.9); lg.position.set(sd * 3.02, 1.25, 0); lg.rotation.y = sd * Math.PI / 2; t.add(lg); }
     t.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
     t.position.set(FOB.x + x, H(FOB.x + x, FOB.z + z), FOB.z + z); t.rotation.y = ry; fob.add(t);
   };
   tent(34, -8, 0.2); tent(38, 10, 0.25); tent(-30, 24, -0.4);
+  // ── Foundation dressing ──
+  const steel = new THREE.MeshStandardMaterial({ color: 0x5d6064, roughness: 0.5, metalness: 0.8 });
+  const at = (x, z) => new V3(FOB.x + x, H(FOB.x + x, FOB.z + z), FOB.z + z);
+  const putBoard = (tex, w, h, x, z, ry, hgt = 1.2) => {
+    const grp = new THREE.Group(), p = at(x, z); grp.position.copy(p); grp.rotation.y = ry;
+    for (const sx of [-w * 0.42, w * 0.42]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, hgt + h, 0.08), steel); post.position.set(sx, (hgt + h) / 2, -0.03); post.castShadow = true; grp.add(post); }
+    const board = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.04), [steel, steel, steel, steel, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 }), steel]);
+    board.position.y = hgt + h / 2; board.castShadow = true; grp.add(board); fob.add(grp);
+  };
+  // the cell waiting for 096: steel box, door swung open, hazard band, the emblem
+  const cell = new THREE.Group(); const cs = 3.4;
+  const hazard = canvasTex(512, 64, (g) => { g.fillStyle = '#d9b21a'; g.fillRect(0, 0, 512, 64); g.fillStyle = '#111'; for (let x = -64; x < 512; x += 48) { g.beginPath(); g.moveTo(x, 64); g.lineTo(x + 24, 64); g.lineTo(x + 88, 0); g.lineTo(x + 64, 0); g.fill(); } });
+  hazard.wrapS = THREE.RepeatWrapping; hazard.repeat.set(3, 1);
+  const cbox = (w, h, d, x, y, z) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), steel); me.position.set(x, y, z); me.castShadow = me.receiveShadow = true; cell.add(me); return me; };
+  cbox(cs, 0.15, cs, 0, 0.075, 0); cbox(cs, 0.15, cs, 0, cs, 0); cbox(0.15, cs, cs, -cs / 2, cs / 2, 0); cbox(0.15, cs, cs, cs / 2, cs / 2, 0); cbox(cs, cs, 0.15, 0, cs / 2, -cs / 2);
+  const door = cbox(cs * 0.9, cs * 0.95, 0.12, 0, cs * 0.5, 0); door.position.set(cs / 2 + cs * 0.45 * Math.cos(1.2) - 0.05, cs * 0.5, cs / 2 + cs * 0.45 * Math.sin(1.2)); door.rotation.y = -1.2;
+  for (const sd of [1, -1]) { const band = new THREE.Mesh(new THREE.PlaneGeometry(cs, 0.32), new THREE.MeshStandardMaterial({ map: hazard, roughness: 0.6 })); band.position.set(sd * (cs / 2 + 0.08), 0.5, 0); band.rotation.y = sd * Math.PI / 2; cell.add(band); }
+  const clabel = noticeTex(['SCP-096   ·   EUCLID', '!TEMPORARY CONTAINMENT', 'DO NOT REMOVE THE HOOD', 'DO NOT LOOK INSIDE'], 512, 320);
+  const lab = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.12), new THREE.MeshStandardMaterial({ map: clabel, roughness: 0.7 })); lab.position.set(-cs / 2 - 0.085, 1.9, 0); lab.rotation.y = -Math.PI / 2; cell.add(lab);
+  const big = decal(canvasTex(256, 256, (g) => drawLogo(g, 128, 128, 110, '#e6e3da')), 1.6, 1.6); big.position.set(0, 1.9, -cs / 2 - 0.085); big.rotation.y = Math.PI; cell.add(big);
+  cell.position.copy(at(-34, -4)); cell.rotation.y = 0.35; fob.add(cell);
+  // notices at the road and around the pad
+  putBoard(noticeTex(['FORWARD OPERATING BASE  ΔS-2', '!AUTHORISED PERSONNEL ONLY', 'MTF NU-7 "HAMMER DOWN"', 'ALL TRAFFIC STOP AND IDENTIFY']), 2.4, 1.5, -78, -14, -Math.PI / 2 + 0.2);
+  putBoard(noticeTex(['!SCP-096 RECEIVING AREA', 'EYES DOWN WHEN THE SUBJECT', 'IS UNLOADED. NO CAMERAS.', 'NO PHOTOGRAPHY OF ANY KIND']), 1.8, 1.12, -20, -10, 1.9);
+  putBoard(noticeTex(['!HELICOPTER LANDING ZONE', 'KEEP CLEAR OF ROTOR WASH', 'HEARING PROTECTION REQUIRED']), 1.6, 1.0, 17, 14, -0.6);
+  // Foundation flags
+  const flagT = canvasTex(512, 320, (g, w, h) => { g.fillStyle = '#131313'; g.fillRect(0, 0, w, h); drawLogo(g, w / 2, h * 0.43, h * 0.3, '#e9e6dd'); g.fillStyle = '#e9e6dd'; g.font = `bold ${h * 0.1}px Helvetica, Arial`; g.textAlign = 'center'; g.fillText('SCP FOUNDATION', w / 2, h * 0.9); });
+  const flagGeo = new THREE.PlaneGeometry(2.4, 1.5, 16, 4); flagGeo.translate(1.2, 0, 0);
+  const flagMat = new THREE.MeshStandardMaterial({ map: flagT, side: THREE.DoubleSide, roughness: 0.9 });
+  flagMat.onBeforeCompile = (sh) => { sh.uniforms.uTime = uTime; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat fx = position.x / 2.4; transformed.z += sin(position.x * 2.6 - uTime * 5.0) * 0.16 * fx; transformed.y -= fx * fx * 0.12;').replace('#include <map_fragment>', 'vec4 sampledDiffuseColor = texture2D(map, gl_FrontFacing ? vMapUv : vec2(1.0 - vMapUv.x, vMapUv.y)); diffuseColor *= sampledDiffuseColor;'); };   // readable from both sides
+  for (const [x, z] of [[-10, -22], [-4, -22]]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 8, 8), steel); const p = at(x, z); pole.position.set(p.x, p.y + 4, p.z); pole.castShadow = true; fob.add(pole);
+    const fl = new THREE.Mesh(flagGeo, flagMat); fl.position.set(p.x + 0.05, p.y + 7.1, p.z); fl.rotation.y = Math.PI * 0.78; fl.castShadow = true; fob.add(fl);
+  }
+  // perimeter fence: chain link on steel posts with a strand of razor wire, open toward the road
+  const link = canvasTex(64, 64, (g) => { g.clearRect(0, 0, 64, 64); g.strokeStyle = 'rgba(190,195,198,1)'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 32); g.lineTo(32, 0); g.lineTo(64, 32); g.lineTo(32, 64); g.closePath(); g.stroke(); });
+  link.colorSpace = THREE.SRGBColorSpace; link.wrapS = link.wrapT = THREE.RepeatWrapping;
+  const R = 62, segs = 40, gapA = Math.atan2(0, -1);
+  for (let i = 0; i < segs; i++) {
+    const a0 = i / segs * Math.PI * 2, a1 = (i + 1) / segs * Math.PI * 2, am = (a0 + a1) / 2;
+    let dA = Math.abs(((am - gapA + Math.PI * 3) % (Math.PI * 2)) - Math.PI); if (dA < 0.28) continue;      // gate toward the road
+    const p0 = at(Math.cos(a0) * R, Math.sin(a0) * R), p1 = at(Math.cos(a1) * R, Math.sin(a1) * R), len = p0.distanceTo(p1);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.6, 6), steel); post.position.set(p0.x, p0.y + 1.3, p0.z); fob.add(post);
+    const tex = link.clone(); tex.repeat.set(len / 0.12, 2.3 / 0.12); tex.needsUpdate = true;
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(len, 2.3), new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, metalness: 0.6, roughness: 0.5 })   /* no alpha test: at range the mesh should read as a faint haze, not vanish */);
+    panel.position.set((p0.x + p1.x) / 2, (p0.y + p1.y) / 2 + 1.15, (p0.z + p1.z) / 2); panel.lookAt(panel.position.x + (p1.z - p0.z), panel.position.y, panel.position.z - (p1.x - p0.x)); fob.add(panel);
+    const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, len, 10, 1, true), new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, metalness: 0.7, roughness: 0.4 }));
+    coil.position.set(panel.position.x, panel.position.y + 1.35, panel.position.z); coil.lookAt(p1.x, coil.position.y, p1.z); coil.rotateX(Math.PI / 2); fob.add(coil);
+  }
   // windsock (wind from the north-west)
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 6, 8), new THREE.MeshStandardMaterial({ color: 0xdddddd, metalness: 0.6, roughness: 0.4 }));
   pole.position.set(FOB.x - 24, FOB.y + 3, FOB.z - 18); fob.add(pole);
@@ -633,10 +713,19 @@ const glowTex = canvasTex(128, 128, (g, w) => { const gr = g.createRadialGradien
 const strobe = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xeaf4ff, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
 const STROBE = new V3(TGT.x + 9, TGT.y + 0.6, TGT.z - 6);
 strobe.position.copy(STROBE); strobe.scale.set(5, 5, 5); scene.add(strobe);
+// red road flares the transport crew lit around the wreck before they fell back
+const flares = [];
+for (const [dx, dz] of [[18, -3], [33, 5], [21, 28], [44, 22]]) {
+  const x = TGT.x + dx, z = TGT.z + dz, y = H(x, z);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(1, 0.16, 0.06).multiplyScalar(5), blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true }));
+  sp.position.set(x, y + 0.22, z); sp.scale.setScalar(2); scene.add(sp);
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.3, 6), new THREE.MeshStandardMaterial({ color: 0xb0281c, roughness: 0.7 })); stick.position.set(x, y + 0.04, z); stick.rotation.z = Math.PI / 2 - 0.1; stick.rotation.y = dx; scene.add(stick);
+  flares.push(sp);
+}
 
 // ───────────────────────────── the helicopter ─────────────────────────────
 const heliRoot = new THREE.Group(); scene.add(heliRoot);
-let rotorPivot, tailPivot, HELI_TOP = 5; const navLights = {};
+let rotorPivot, tailPivot, HELI_TOP = 5; const navLights = {}; const livery = [];
 (function buildHeli() {
   const s = gHeli.scene; s.updateMatrixWorld(true);
   // the model ships spec-gloss (dropped by three.js): rebuild it as metal-rough from its diffuse texture
@@ -660,6 +749,31 @@ let rotorPivot, tailPivot, HELI_TOP = 5; const navLights = {};
     return pivot;
   };
   rotorPivot = pivotFor(mainR, 'y'); tailPivot = pivotFor(tailR, 'x');
+  // Foundation livery, stuck onto the real fuselage surface by raycasting
+  heliRoot.updateMatrixWorld(true);
+  const hitMeshes = []; heliRoot.traverse((o) => { if (o.isMesh && o.parent !== rotorPivot && o.parent !== tailPivot) hitMeshes.push(o); });
+  const ray = new THREE.Raycaster();
+  const stick = (tex, w, h, side, z, ys) => {
+    for (const y of ys) {
+      const from = new V3(side * 6, y, z), dir = new V3(-side, 0, 0); ray.set(from, dir);
+      const hit = ray.intersectObjects(hitMeshes, false)[0]; if (!hit) continue;
+      const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld); if (n.dot(dir) > 0) n.negate();
+      const m = decal(tex, w, h, 0.5); m.position.copy(hit.point).addScaledVector(n, 0.02); m.lookAt(hit.point.clone().add(n)); heliRoot.add(m); return m;
+    }
+    return null;
+  };
+  const LW = '#e9e6dd';
+  const logoT = canvasTex(256, 256, (g) => drawLogo(g, 128, 128, 108, LW));
+  const nameT = canvasTex(1024, 160, (g) => { g.fillStyle = LW; g.font = 'bold 104px Helvetica, Arial'; g.textAlign = 'center'; g.fillText('SCP FOUNDATION', 512, 112); });
+  const unitT = canvasTex(1024, 128, (g) => { g.fillStyle = LW; g.font = 'bold 70px Helvetica, Arial'; g.textAlign = 'center'; g.fillText('MTF NU-7 · HAMMER 2', 512, 90); });
+  const warnT = canvasTex(512, 96, (g) => { g.fillStyle = '#d9b21a'; g.fillRect(0, 0, 512, 96); g.fillStyle = '#111'; for (let x = -96; x < 512; x += 64) { g.beginPath(); g.moveTo(x, 96); g.lineTo(x + 32, 96); g.lineTo(x + 96 + 32, 0); g.lineTo(x + 96, 0); g.fill(); } g.fillStyle = '#d9b21a'; g.fillRect(60, 20, 392, 56); g.fillStyle = '#111'; g.font = 'bold 40px Helvetica, Arial'; g.textAlign = 'center'; g.fillText('SCP TRANSPORT', 256, 62); });
+  livery.length = 0;
+  for (const side of [1, -1]) {
+    livery.push(stick(logoT, 1.05, 1.05, side, -1.4, [1.7, 1.5, 1.9, 1.3]));
+    livery.push(stick(nameT, 2.9, 0.45, side, 4.6, [2.2, 2.0, 2.4, 1.8, 2.6]));
+    livery.push(stick(unitT, 1.6, 0.2, side, -4.6, [1.4, 1.6, 1.2, 1.8]));
+    livery.push(stick(warnT, 1.1, 0.2, side, 0.6, [0.95, 1.1, 0.8]));
+  }
   const hb = new THREE.Box3().setFromObject(heliRoot); HELI_TOP = hb.max.y;
   // motion-blur discs
   const blur = canvasTex(256, 256, (g, w) => { const gr = g.createRadialGradient(w / 2, w / 2, w * 0.05, w / 2, w / 2, w / 2); gr.addColorStop(0, 'rgba(30,30,30,.0)'); gr.addColorStop(0.2, 'rgba(30,30,30,.35)'); gr.addColorStop(0.93, 'rgba(30,30,30,.28)'); gr.addColorStop(1, 'rgba(30,30,30,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, w); });
@@ -903,7 +1017,7 @@ const team = [];
   for (let i = 0; i < 6; i++) {
     const c = SkeletonUtils.clone(tpl);
     const g = fitModel(c, 1.82);
-    let head = null, chest = null; c.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; if (o.isBone && /Head(_|$)/.test(o.name.replace('mixamorig', ''))) head = o; if (o.isBone && /Spine2(_|$)/.test(o.name.replace('mixamorig:', ''))) chest = o; });
+    let head = null, chest = null; c.traverse((o) => { if (o.isSkinnedMesh) o.frustumCulled = false; if (o.isBone && /Head(_|$)/.test(o.name.replace('mixamorig', ''))) head = o; if (o.isBone && /Spine2(_|$)/.test(o.name.replace(/^mixamorig:?/, ''))) chest = o; });
     if (chest) {
       g.updateMatrixWorld(true);
       // slung carbine across the chest, muzzle down to the left; radio pack + antenna on the back; unit patch on the chest
@@ -912,8 +1026,13 @@ const team = [];
       attachToBone(chest, kit.patch.clone(), new V3(0.11, 1.42, 0.165), new THREE.Euler(-0.1, 0, 0));
     }
     const blind = blindTpl.clone(); scene.add(blind);
+    // skeleton for the procedural walk: rest pose + each bone's parent orientation in the character's own space
+    g.updateMatrixWorld(true);
+    const bones = {};
+    c.traverse((o) => { if (!o.isBone) return; const k = o.name.replace(/^mixamorig:?/, '').replace(/_\d+$/, ''); if (!/^(Hips|Spine|Spine1|Spine2|Neck|LeftArm|LeftForeArm|RightArm|RightForeArm|LeftUpLeg|LeftLeg|LeftFoot|RightUpLeg|RightLeg|RightFoot)$/.test(k)) return;
+      o.userData.rest = o.quaternion.clone(); o.userData.P = o.parent.getWorldQuaternion(new THREE.Quaternion()); bones[k] = o; });
     g.visible = false; scene.add(g);
-    team.push({ g, head, blind, pos: new V3(), state: 'aboard', phase: Math.random() * 6, slot: i });
+    team.push({ g, head, blind, bones, pos: new V3(), state: 'aboard', phase: Math.random() * 6, slot: i, moving: 0 });
   }
 })();
 const mission = { stage: 'preflight', t: 0, bag: 0, board: 0, deployedAt: null, inWedge: false, objIdx: 0, enragedAt: null, ended: false, flags: {} };
@@ -1293,6 +1412,12 @@ function drawHud(fwdSpeed, vs, agl) {
     g.fillText(`SR ${(sr / 1852).toFixed(2)} nm`, X + Wp - 96 * d, Y + 16 * d);
     g.fillText(`ELEV ${Math.round(flir.spi.y * FT)}`, X + Wp - 96 * d, Y + 30 * d);
     g.fillText(flir.full ? 'T: SMALL' : 'T: FULL', X + 8 * d, Y + Hp - 10 * d);
+    // Foundation feed furniture: header, recording light, mission clock
+    g.textAlign = 'center'; g.fillStyle = 'rgba(255,255,255,.75)'; if (p.w > 330) g.fillText(p.w > 420 ? 'SCP FOUNDATION · ISR FEED' : 'SCP FOUNDATION', X + Wp / 2, Y + 16 * d);
+    const mm = Math.floor(mission.t / 60), ssec = String(Math.floor(mission.t % 60)).padStart(2, '0');
+    g.textAlign = 'right'; g.fillStyle = '#fff'; g.fillText(`T+${String(mm).padStart(2, '0')}:${ssec}`, X + Wp - 8 * d, Y + Hp - 10 * d);
+    if (Math.floor(performance.now() / 650) % 2) { g.fillStyle = '#ff3b30'; g.beginPath(); g.arc(X + Wp - 74 * d, Y + Hp - 14 * d, 4 * d, 0, 7); g.fill(); g.fillText('REC', X + Wp - 50 * d, Y + Hp - 10 * d); }
+    g.textAlign = 'left'; g.fillStyle = '#fff';
     // exposure meter
     const ew = Wp - 16 * d;
     g.strokeStyle = exposure > 0 ? '#ff6b5e' : 'rgba(255,255,255,.5)'; g.strokeRect(X + 8 * d, Y + Hp - 34 * d, ew, 8 * d);
@@ -1450,11 +1575,49 @@ function trigger096(src) {
   for (const m of team) if (m.state === 'walk' || m.state === 'hood') m.state = 'retreat';
 }
 
+// procedural gait, all in the character's own frame (+Z forward, +X across): forward swing is a negative turn about X
+const _dq = new THREE.Quaternion(), _dq2 = new THREE.Quaternion(), _pq = new THREE.Quaternion();
+const AX = new V3(1, 0, 0), AY = new V3(0, 1, 0), AZ = new V3(0, 0, 1);
+function poseBone(m, name, ax, ang, ax2, ang2) {
+  const b = m.bones[name]; if (!b) return;
+  _dq.setFromAxisAngle(ax, ang); if (ax2) _dq.multiply(_dq2.setFromAxisAngle(ax2, ang2));
+  _pq.copy(b.userData.P).invert().multiply(_dq).multiply(b.userData.P);
+  b.quaternion.copy(_pq).multiply(b.userData.rest);
+}
+function poseOperator(m, dt) {
+  const w = m.moving, f = m.phase, t = mission.t + m.slot * 1.7, sf = Math.sin(f), cf = Math.cos(f);
+  const breathe = Math.sin(t * 1.6) * 0.02 * (1 - w);
+  // legs: thigh swing, knee folds on the swing-through, foot stays roughly level
+  const thL = -0.42 * sf * w, thR = 0.42 * sf * w;
+  const knL = (0.06 + 0.78 * Math.max(0, cf)) * w, knR = (0.06 + 0.78 * Math.max(0, -cf)) * w;
+  poseBone(m, 'LeftUpLeg', AX, thL); poseBone(m, 'RightUpLeg', AX, thR);
+  poseBone(m, 'LeftLeg', AX, knL); poseBone(m, 'RightLeg', AX, knR);
+  poseBone(m, 'LeftFoot', AX, -(thL + knL) * 0.55); poseBone(m, 'RightFoot', AX, -(thR + knR) * 0.55);
+  // hips sway and turn with the stride, the chest counters it; a slight forward lean when walking blind
+  poseBone(m, 'Hips', AY, 0.09 * sf * w, AZ, 0.04 * cf * w);
+  poseBone(m, 'Spine', AX, -0.06 * w + breathe, AY, -0.07 * sf * w);
+  poseBone(m, 'Spine2', AX, breathe * 0.6);
+  // arms
+  const hooding = m.slot === 0 && m.state === 'hood' && s096.state === 'sit';
+  if (hooding) {                                   // reaching up over the subject's head, working the hood down
+    const k = Math.sin(t * 2.2) * 0.12;
+    poseBone(m, 'LeftArm', AX, -1.65 + k, AZ, -0.25); poseBone(m, 'RightArm', AX, -1.65 - k, AZ, 0.25);
+    poseBone(m, 'LeftForeArm', AX, -0.5); poseBone(m, 'RightForeArm', AX, -0.5);
+  } else if (m.slot === 0) {                       // carrying the folded hood out in front
+    poseBone(m, 'LeftArm', AX, -0.75 + 0.05 * sf * w, AZ, -0.12); poseBone(m, 'RightArm', AX, -0.75 - 0.05 * sf * w, AZ, 0.12);
+    poseBone(m, 'LeftForeArm', AX, -0.9); poseBone(m, 'RightForeArm', AX, -0.9);
+  } else {                                         // blind: left hand out feeling the way, right arm swinging
+    poseBone(m, 'LeftArm', AX, (-0.95 + 0.06 * sf) * w - 0.05, AZ, -0.1 * w);
+    poseBone(m, 'LeftForeArm', AX, -0.35 * w);
+    poseBone(m, 'RightArm', AX, 0.32 * sf * w + breathe);
+    poseBone(m, 'RightForeArm', AX, (-0.25 - 0.15 * Math.max(0, -sf)) * w);
+  }
+}
 function stepTeam(dt) {
   const tp = s096.root.position;
   for (const m of team) {
     if (m.state === 'aboard') { m.g.visible = false; m.blind.visible = false; continue; }
-    m.g.visible = true; m.blind.visible = false; m.phase += dt * 6;
+    m.g.visible = true; m.blind.visible = false;
     let goal = null, speed = 2.0;
     if (m.state === 'walk' || m.state === 'hood') {
       const a = Math.atan2(m.home.x - tp.x, m.home.z - tp.z) + (m.slot - 2.5) * 0.32;
@@ -1462,12 +1625,14 @@ function stepTeam(dt) {
     } else if (m.state === 'board' || m.state === 'retreat') { goal = heli.pos.clone(); speed = m.state === 'retreat' ? 2.6 : 1.6; }
     if (goal) {
       const to = new V3(goal.x - m.pos.x, 0, goal.z - m.pos.z); const d = to.length();
-      if (d > 0.4) { to.divideScalar(d); m.pos.addScaledVector(to, Math.min(d, speed * dt)); m.g.rotation.y = Math.atan2(to.x, to.z); }
-      else if (m.state === 'walk') m.state = 'hood';
+      if (d > 0.4) { to.divideScalar(d); m.pos.addScaledVector(to, Math.min(d, speed * dt)); m.g.rotation.y = Math.atan2(to.x, to.z); m.phase += dt * speed * 2.9; m.moving = Math.min(1, m.moving + dt * 4); }
+      else { m.moving = Math.max(0, m.moving - dt * 4); if (m.state === 'walk') m.state = 'hood'; }
       if ((m.state === 'board' || m.state === 'retreat') && d < 4.5 && heli.landed) m.state = 'aboard';
     }
+    if (!goal) m.moving = Math.max(0, m.moving - dt * 4);
     m.pos.y = H(m.pos.x, m.pos.z);
-    m.g.position.set(m.pos.x, m.pos.y + (goal ? Math.abs(Math.sin(m.phase)) * 0.04 : 0), m.pos.z);
+    m.g.position.set(m.pos.x, m.pos.y - 0.035 * m.moving + Math.abs(Math.cos(m.phase)) * 0.045 * m.moving, m.pos.z);
+    poseOperator(m, dt);
     if (m.head) { const hp = new V3(); m.head.getWorldPosition(hp); m.blind.position.copy(hp).add(new V3(0, 0.07, 0)); m.blind.rotation.y = m.g.rotation.y; }
   }
 }
@@ -1682,6 +1847,7 @@ function render(dt) {
     navLights.tail.visible = (uTime.value % 1.3) < 0.07 || heli.landed;
   }
   updateTreeLod(camera); updateGrass(camera);
+  flares.forEach((f, i) => { const k = 0.7 + 0.3 * Math.sin(uTime.value * 23 + i * 5) * Math.sin(uTime.value * 7.3 + i * 2); f.material.opacity = k; f.scale.setScalar(1.7 + 0.6 * k); });
   renderer.shadowMap.needsUpdate = true;
   { const p = camPanel(), w = Math.round(clamp(p.w * pr, 160, flir.full ? 1600 : 900)), h = Math.round(w * 0.75); if (camRT.width !== w) camRT.setSize(w, h); }
   renderer.setRenderTarget(null); renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
