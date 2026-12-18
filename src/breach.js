@@ -662,6 +662,10 @@ export function createBreach(C) {
       if (on && !z.op.arrived && hyp(heli.pos, z.p) < 1300 && !foot.active) { z.op.arrived = true; C.radio(z.op.arrive, 'HAMMER ACTUAL'); }
     }
   }
+  // radio tips if you sit on one step too long (index = step)
+  o173.hints = [null, 'Tip: it only matters that it\'s on your screen. Walk backwards if you need to; never turn your back on it.', 'Tip: blink while Hale and Reyes are more than fifteen metres from it. Then you have ten seconds of stare.', 'Tip: don\'t blink now. They need about three seconds with your eyes on it.'];
+  o939.hints = [null, 'Tip: the cage is west of the pump house. Stand inside it with the lure (1) and hold F.', 'Tip: walk out of the cage crouched (C). Twenty metres is plenty.', 'Tip: when it walks into the cage, switch to the remote (3) and click. If it isn\'t inside, the door resets in a few seconds.'];
+  o106.hints = [null, 'Tip: the generator is west of the chamber. Hold F next to it.', 'Tip: the console is just in front of the chamber door. If it\'s on you, put rounds into it first.', 'Tip: it walks into the chamber on its own once the lure runs. Wait at the lever, east of the chamber.', 'Tip: hold F at the seal lever while it\'s standing inside.'];
   // what the card says when you step out
   o173.brief = { rule: 'It only moves when nobody is looking at it.', keys: ['Keep it on your screen. The crate team walks only while you watch', 'Your eyes close every 10 s. SPACE blinks early: do it while they\'re far away', 'Hold your stare while they lift the crate over it'] };
   o939.brief = { rule: 'It is blind. It hunts by sound, and it speaks in stolen voices.', keys: ['C to crouch. Walking is loud, running is very loud, gunfire is suicide', '1: set the lure inside the cage (hold F), then get out and go quiet', '3: when it\'s inside the cage, click to drop the door'] };

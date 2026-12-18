@@ -1354,6 +1354,16 @@ async function startAudio(muted) {
   audio.nodes.rotor = loop('rotor', 0.0); audio.nodes.cabin = loop('cabin', 0.0); audio.nodes.wind = loop('wind', 0.0);
   // low dread drone used when 096 is distressed
   applySound();
+  // Site-64's breach siren: a two-tone wail from the yard, heard across the valley until 173 is boxed
+  {
+    const so = ctx.createOscillator(); so.type = 'sawtooth'; so.frequency.value = 560;
+    const lfo = ctx.createOscillator(); lfo.type = 'triangle'; lfo.frequency.value = 0.42; const lg = ctx.createGain(); lg.gain.value = 170; lfo.connect(lg).connect(so.frequency);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 0.9;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 6000;
+    const g = ctx.createGain(); g.gain.value = 0; const pn = ctx.createStereoPanner();
+    so.connect(bp).connect(lp).connect(g).connect(pn).connect(master); so.start(); lfo.start();
+    audio.nodes.siren = { g, lp, pn };
+  }
   const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 41; const of = ctx.createBiquadFilter(); of.type = 'lowpass'; of.frequency.value = 160; const og = ctx.createGain(); og.gain.value = 0; o.connect(of).connect(og).connect(master); o.start(); audio.nodes.drone = { o, g: og };
 }
 // ── difficulty (title screen + pause menu) ──
@@ -1428,6 +1438,13 @@ function updateAudio(dt, airspeed) {
   const hunt = BR.hunting(), sc = SND.score;
   if (audio.score) { audio.score.setMood(sc === 'off' || sc === 'classic' || hunt ? 'off' : foot.active ? (sc === 'eyesdown' ? 'hush' : 'off') : breachMood(), t); audio.score.update(t, dt); }   // on foot, "On Point" has it
   if (audio.spatial) for (const h of audio.spatial) place3d(h, false);
+  if (n.siren) {
+    const sp = new V3(S173.x, S173.y + 12, S173.z - 50), dd = Math.max(20, camera.position.distanceTo(sp));
+    const on = BR.byId['173'].state !== 'contained' && running && !mission.ended && scare.t < 0;
+    n.siren.g.gain.setTargetAtTime(on ? 0.16 * Math.min(1, 80 / dd) * (1 - smooth(600, 2600, dd)) : 0, t, 0.3);
+    n.siren.lp.frequency.setTargetAtTime(inside ? 1200 : 1800 + 4200 * (1 - smooth(100, 1500, dd)), t, 0.3);
+    _r3.set(1, 0, 0).applyQuaternion(camera.quaternion); _d3.copy(sp).sub(camera.position).normalize(); n.siren.pn.pan.setTargetAtTime(clamp(_d3.dot(_r3), -1, 1) * 0.7, t, 0.1);
+  }
   const far = foot.active ? clamp(22 / Math.max(22, camera.position.distanceTo(heli.pos)), 0.02, 1) : 1;
   if (n.rotor) { n.rotor.s.playbackRate.setTargetAtTime(0.86 + heli.col * 0.28, t, 0.3); n.rotor.g.gain.setTargetAtTime(heli.crashed ? 0 : (inside ? 0.45 : 0.85) * (0.55 + heli.col * 0.6) * far, t, 0.2); n.rotor.f.frequency.setTargetAtTime(inside ? 1400 : 9000, t, 0.2); }
   if (n.cabin) n.cabin.g.gain.setTargetAtTime(heli.crashed ? 0 : inside ? 0.35 : 0.05, t, 0.3);
@@ -2368,6 +2385,7 @@ function stepFoot(dt) {
   foot.pos.y = H(foot.pos.x, foot.pos.z);
   if (foot.op) {
     foot.op.footStep(dt);
+    { const op = foot.op; op._hint = op._hint || {}; if (op.step !== op._hs) { op._hs = op.step; op._ht = mission.t; } else if (op.state !== 'contained' && mission.t - op._ht > 70 && op.hints && op.hints[op.step] && !op._hint[op.step]) { op._hint[op.step] = true; radio(op.hints[op.step], 'HAMMER ACTUAL', 'crew'); } }
     const dh = Math.hypot(heli.pos.x - foot.pos.x, heli.pos.z - foot.pos.z);
     if (dh < 4.6 && heli.landed && foot.op && foot.op.canExit() && (key.KeyE || foot.op.state === 'contained')) exitFoot();
     return;
@@ -2975,11 +2993,23 @@ function endMission(ok, why) {
     ? `All five anomalies that escaped Site-64 were recontained by MTF Nu-7 “Hammer Down” in ${mm} minute${mm === 1 ? '' : 's'}. ${mission.deaths ? `${mission.deaths} personnel were lost.` : 'No personnel were lost.'} Site-64 is secure.`
     : `The operation ended at T+${mm}:${ss}: ${why}. ${n} of 5 anomalies had been recontained.${n && n < 5 ? ' Their containment holds; you can resume from this checkpoint.' : ''} <span class="bar">████████ ███████</span>.`;
   const cp = !ok && loadCheckpoint();
+  const TIPS = [[/173/, 'Blink (Space) while the crate team is far from it. Never let your eyes run out while they are close.'],
+    [/939/, 'Crouch (C) anywhere within 80 m of it, and never run or shoot. If it hunts you, get back beside the rotor.'],
+    [/106/, 'Keep moving between holds, and put ten rounds into it when it gets close: it goes under for twelve seconds.'],
+    [/682.*(tail|reared)/i, 'Stay above about 100 ft while it follows you. It can only reach a low aircraft.'],
+    [/overran/, 'Get SCP-682 chasing you early: fly within 500 m of it, below 450 ft, then lead it to the acid tank.'],
+    [/Hammer-1/, 'When SCRAMBLE faults, hold G until it reboots. And never shoot it.'],
+    [/096.*aircraft/, 'If SCP-096 sees you, climb above 150 ft at once, then hover over the open cell at the base.'],
+    [/Rotor strike|trees|hillside/i, 'Height hold (V) keeps you off the ground and the trees. Land on the marked pads.'],
+    [/hard|Rolled|Slope/i, 'Come down slowly: under 4 m/s vertical, level, on flat ground.'],
+    [/fuel/i, 'Land on the base pad any time to refuel.']];
+  const tip = !ok && (TIPS.find(([re]) => re.test(why)) || [])[1];
   $('#endDoc').innerHTML = `
     <div class="hdr"><svg width="40" height="40" viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#16140f" stroke-width="7"/><circle cx="50" cy="50" r="17" fill="none" stroke="#16140f" stroke-width="7"/></svg>
     <div><div class="t">SCP FOUNDATION · INCIDENT REPORT 64-B</div><div class="s">SITE-64 CONTAINMENT BREACH · MTF NU-7 “HAMMER DOWN”</div></div></div>
     <div class="res" style="color:${ok ? '#1d5b2a' : '#a32018'}">${ok ? 'BREACH CONTAINED' : 'OPERATION FAILED'}${mission.flags.record ? ' <span class="rec">NEW BEST TIME</span>' : ''}</div>
     <p>${lines}</p>
+    ${tip ? `<div class="tip"><b>NEXT TIME</b> ${tip}</div>` : ''}
     <table class="ents">${rows.map(([id, nm, cl, st]) => `<tr class="${st.startsWith('Contained') ? 'ok' : 'no'}"><td>${nm}</td><td>${cl}</td><td>${st}</td></tr>`).join('')}</table>
     <table>
       <tr><td>Outcome</td><td>${why}</td></tr>
