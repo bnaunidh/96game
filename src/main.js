@@ -924,15 +924,23 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); if
 const audio = { ctx: null, buf: {}, nodes: {}, muted: false };
 async function startAudio(muted) {
   audio.muted = muted; if (muted) return;
-  const ctx = audio.ctx = new AudioContext();
+  const ctx = audio.ctx = QS.has('silentaudio') ? new OfflineAudioContext(2, 44100 * 120, 44100) : new AudioContext();   // silentaudio: test the graph without any output
   const files = { rotor: 'rotor.m4a', cabin: 'cabin.m4a', wind: 'wind.mp3', switch: 'switch-1.m4a', lever: 'lever.m4a', thunder: 'thunder-far.m4a', gear: 'gear-motor.m4a' };
   await Promise.all(Object.entries(files).map(async ([k, f]) => { try { audio.buf[k] = await ctx.decodeAudioData(await (await fetch('./assets/sounds/' + f)).arrayBuffer()); } catch (e) { console.warn('sound', f, e); } }));
-  const master = audio.nodes.master = ctx.createGain(); master.gain.value = 0.8; master.connect(ctx.destination);
+  // master → brick-wall limiter, so the scream can be very loud without clipping
+  const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
+  const master = audio.nodes.master = ctx.createGain(); master.gain.value = 0.8; master.connect(lim).connect(ctx.destination);
+  // the scream gets its own loud bus straight into the limiter
+  const sbus = audio.nodes.scream = ctx.createGain(); sbus.gain.value = 2.2; sbus.connect(lim);
+  audio.screamBufs = Promise.all([renderScream('panic', 13.5, 11), renderScream('run', 6, 23)]);
   const loop = (k, gain) => { if (!audio.buf[k]) return null; const s = ctx.createBufferSource(); s.buffer = audio.buf[k]; s.loop = true; const g = ctx.createGain(); g.gain.value = gain; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 9000; s.connect(f).connect(g).connect(master); s.start(); return { s, g, f }; };
   audio.nodes.rotor = loop('rotor', 0.0); audio.nodes.cabin = loop('cabin', 0.0); audio.nodes.wind = loop('wind', 0.0);
   // low dread drone used when 096 is distressed
   const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 41; const of = ctx.createBiquadFilter(); of.type = 'lowpass'; of.frequency.value = 160; const og = ctx.createGain(); og.gain.value = 0; o.connect(of).connect(og).connect(master); o.start(); audio.nodes.drone = { o, g: og };
 }
+const isOffline = () => typeof OfflineAudioContext !== 'undefined' && audio.ctx instanceof OfflineAudioContext;
+function ctxSuspend() { if (audio.ctx && !isOffline()) audio.ctx.suspend(); }
+function ctxResume() { if (audio.ctx && !isOffline()) audio.ctx.resume(); }
 function sfx(k, vol = 0.6, rate = 1) {
   if (!audio.ctx || !audio.buf[k]) return;
   const s = audio.ctx.createBufferSource(); s.buffer = audio.buf[k]; s.playbackRate.value = rate; const g = audio.ctx.createGain(); g.gain.value = vol; s.connect(g).connect(audio.nodes.master); s.start();
@@ -956,6 +964,98 @@ function updateAudio(dt, airspeed) {
   if (n.cabin) n.cabin.g.gain.setTargetAtTime(heli.crashed ? 0 : inside ? 0.35 : 0.05, t, 0.3);
   if (n.wind) n.wind.g.gain.setTargetAtTime(smooth(8, 75, airspeed) * 0.35, t, 0.4);
   if (n.drone) n.drone.g.gain.setTargetAtTime(s096.state === 'panic' || s096.state === 'run' ? 0.22 : exposure > 5 ? 0.06 : 0, t, 0.5);
+  // while it screams, the rotor and cabin noise duck so the scream cuts through
+  const duck = s096.state === 'panic' || s096.state === 'run' ? 0.4 : 1;
+  if (n.rotor && duck < 1) n.rotor.g.gain.setTargetAtTime((inside ? 0.45 : 0.85) * (0.55 + heli.col * 0.6) * duck, t, 0.15);
+  if (n.cabin && duck < 1) n.cabin.g.gain.setTargetAtTime((inside ? 0.35 : 0.05) * duck, t, 0.15);
+  // the running shriek: louder and higher as it closes in
+  if (audio.shriek) {
+    const dist = s096.root.position.distanceTo(heli.pos), k = 1 - smooth(40, 1400, dist);
+    audio.shriek.g.gain.setTargetAtTime(mission.flags.caught ? 0 : 0.35 + 0.85 * k, t, 0.1);
+    audio.shriek.s.playbackRate.setTargetAtTime(0.92 + 0.22 * k, t, 0.2);
+  }
+}
+
+// ───────────────────────────── SCP-096's scream (synthesised, rendered once offline) ─────────────────────────────
+// A cracked, sobbing wail: three detuned voices pushed through a distortion stage and a vocal formant bank, raw breath noise on top,
+// pitch that rises and breaks in waves and jitters like a throat tearing, with slap-back echoes off the valley walls.
+// 'panic' = 13.5 s of escalating wails with gasps between (its distress phase); 'run' = a continuous loopable shriek.
+async function renderScream(mode, dur, seed) {
+  const sr = 44100, oc = new OfflineAudioContext(1, Math.ceil(dur * sr), sr);
+  let ss = seed; const rnd = () => (ss = (ss * 16807) % 2147483647) / 2147483647;
+  const STEP = 0.01, N = Math.ceil(dur / STEP);
+  const f0 = new Float32Array(N), amp = new Float32Array(N), gasp = new Float32Array(N), vow = new Float32Array(N);
+  // phrase plan
+  const segs = [];
+  if (mode === 'panic') {
+    let t = 0.05;
+    while (t < dur - 2.6) { const L = lerp(0.9, 2.4, t / dur) * (0.8 + rnd() * 0.4); segs.push([t, Math.min(t + L, dur - 2.6)]); t += L + 0.16 + rnd() * 0.3; }
+    segs.push([dur - 2.5, dur - 0.05]);                       // the final, unbroken shriek before it runs
+  } else segs.push([0, dur]);
+  for (let i = 0; i < N; i++) {
+    const t = i * STEP, inten = mode === 'run' ? 1 : 0.55 + 0.45 * smooth(0, dur, t);
+    const sg = segs.find((q) => t >= q[0] && t < q[1]);
+    if (sg) {
+      const u = (t - sg[0]) / (sg[1] - sg[0]), env = mode === 'run' ? 1 : smooth(0, 0.06, u) * (1 - smooth(0.85, 1, u));
+      const base = mode === 'run' ? 760 : lerp(430, 680, inten);
+      f0[i] = base * (1 + 0.28 * Math.sin(Math.PI * u) + 0.06 * Math.sin(t * 2.3)) * (u > 0.82 && mode !== 'run' ? lerp(1, 0.78, (u - 0.82) / 0.18) : 1);
+      amp[i] = env * inten; vow[i] = Math.sin(Math.PI * u) * 0.7 + 0.3 * Math.sin(t * 1.7);
+    } else { f0[i] = i ? f0[i - 1] : 500; amp[i] = 0; gasp[i] = 0.5; vow[i] = 0; }   // ragged inhale between wails
+  }
+  const curve = (arr) => arr.length > 1 ? arr : new Float32Array([arr[0], arr[0]]);
+  const voice = oc.createGain(); voice.gain.value = 0; voice.gain.setValueCurveAtTime(curve(amp), 0, dur);
+  // throat jitter: very low-passed noise on the pitch
+  const nb = oc.createBuffer(1, Math.ceil(dur * sr), sr), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = rnd() * 2 - 1;
+  const jit = oc.createBufferSource(); jit.buffer = nb; const jl = oc.createBiquadFilter(); jl.type = 'lowpass'; jl.frequency.value = 22; const jg = oc.createGain(); jg.gain.value = mode === 'run' ? 260 : 190; jit.connect(jl).connect(jg);
+  const vib = oc.createOscillator(); vib.frequency.value = 7.3; const vg = oc.createGain(); vg.gain.value = 26; vib.connect(vg);
+  const mix = oc.createGain(); mix.gain.value = 0.33;
+  for (const [type, mul, gain] of [['sawtooth', 1, 1], ['square', 1.008, 0.55], ['sawtooth', 2.01, 0.35]]) {
+    const o = oc.createOscillator(); o.type = type; o.frequency.setValueCurveAtTime(curve(f0.map((f) => f * mul)), 0, dur);
+    jg.connect(o.frequency); vg.connect(o.frequency);
+    const g = oc.createGain(); g.gain.value = gain; o.connect(g).connect(mix); o.start();
+  }
+  // hoarse distortion
+  const ws = oc.createWaveShaper(), wc = new Float32Array(2048); for (let i = 0; i < 2048; i++) { const x = i / 1023.5 - 1; wc[i] = Math.tanh(x * 3.2); } ws.curve = wc; ws.oversample = '4x';
+  // breath/rasp noise riding the voice
+  const ns = oc.createBufferSource(); ns.buffer = nb; ns.playbackRate.value = 0.97;
+  const nbp = oc.createBiquadFilter(); nbp.type = 'bandpass'; nbp.frequency.value = 2600; nbp.Q.value = 0.6;
+  const ng = oc.createGain(); ng.gain.value = 0; ng.gain.setValueCurveAtTime(curve(amp.map((a, i) => a * 0.55 + gasp[i] * 0.22)), 0, dur);
+  ns.connect(nbp).connect(ng);
+  mix.connect(ws); ng.connect(ws);
+  // formant bank: an open 'aah' that pinches toward 'eee' as it peaks
+  const out = oc.createGain(); out.gain.value = 1;
+  for (const [fa, fb, q, g] of [[820, 700, 7, 1.0], [1250, 2300, 9, 0.8], [2900, 3300, 11, 0.55], [4200, 4400, 6, 0.25]]) {
+    const bp = oc.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = q; bp.frequency.setValueCurveAtTime(curve(vow.map((v) => lerp(fa, fb, clamp(v, 0, 1)))), 0, dur);
+    const gg = oc.createGain(); gg.gain.value = g * 2.2; ws.connect(bp).connect(gg).connect(out);
+  }
+  const dry = oc.createGain(); dry.gain.value = 0.18; ws.connect(dry).connect(out);   // a little unfiltered grit
+  out.connect(voice);
+  // valley echoes
+  const sum = oc.createGain(); voice.connect(sum);
+  for (const [dt, fb, wet] of [[0.29, 0.28, 0.22], [0.83, 0.22, 0.16]]) {
+    const dl = oc.createDelay(2); dl.delayTime.value = dt; const lp = oc.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600; const f = oc.createGain(); f.gain.value = fb; const w = oc.createGain(); w.gain.value = wet;
+    voice.connect(dl); dl.connect(lp).connect(f).connect(dl); lp.connect(w).connect(sum);
+  }
+  sum.connect(oc.destination);
+  jit.start(); vib.start(); ns.start();
+  const buf = await oc.startRendering();
+  // normalise to a hot, unclipped peak
+  const d = buf.getChannelData(0); let pk = 0; for (let i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i]));
+  const k = 0.95 / (pk || 1); for (let i = 0; i < d.length; i++) d[i] *= k;
+  if (mode === 'run') { const fade = Math.floor(0.05 * sr); for (let i = 0; i < fade; i++) { d[i] *= i / fade; d[d.length - 1 - i] *= i / fade; } }
+  return buf;
+}
+async function playScream() {
+  if (!audio.ctx || !audio.screamBufs) return;
+  const [panic] = await audio.screamBufs; const ctx = audio.ctx;
+  const s = ctx.createBufferSource(); s.buffer = panic; s.connect(audio.nodes.scream); s.start();
+  audio.screamSrc = s;
+}
+async function startShriek() {
+  if (!audio.ctx || !audio.screamBufs || audio.shriek) return;
+  const [, run] = await audio.screamBufs; const ctx = audio.ctx;
+  const s = ctx.createBufferSource(); s.buffer = run; s.loop = true; const g = ctx.createGain(); g.gain.value = 0.4;
+  s.connect(g).connect(audio.nodes.scream); s.start(); audio.shriek = { s, g };
 }
 
 // ───────────────────────────── radio + objectives ─────────────────────────────
@@ -1225,7 +1325,7 @@ function step096(dt) {
     r.rotation.y = s096.yaw;
   } else if (s096.state === 'panic') {
     s096.panicT += dt;
-    if (s096.panicT > 13) { s096.state = 'run'; play096('Run', 0.4); radio('It\'s moving. It\'s coming for the aircraft!', 'HAMMER ACTUAL', 'red'); }
+    if (s096.panicT > 13) { s096.state = 'run'; play096('Run', 0.4); startShriek(); radio('It\'s moving. It\'s coming for the aircraft!', 'HAMMER ACTUAL', 'red'); }
   } else if (s096.state === 'run') {
     const to = new V3(heli.pos.x - r.position.x, 0, heli.pos.z - r.position.z); const d = to.length();
     if (d > 6) { to.divideScalar(d); r.position.addScaledVector(to, Math.min(d - 5, 36 * dt)); r.rotation.y = Math.atan2(to.x, to.z); }
@@ -1239,7 +1339,7 @@ function step096(dt) {
 }
 function trigger096(src) {
   if (s096.state !== 'sit') return;
-  s096.state = 'panic'; s096.panicT = 0; mission.enragedAt = mission.t; play096('Panik', 0.3);
+  s096.state = 'panic'; s096.panicT = 0; mission.enragedAt = mission.t; play096('Panik', 0.3); playScream();
   radio(`Contact. It saw us. The face is on the ${src}!`, 'HAMMER 2', 'red');
   radio('It\'s screaming. Hands over its face. HAMMER, pull back, pull back!', 'HAMMER ACTUAL', 'red', 2.5);
   radio('All units: SCP-096 is in its distress phase. HAMMER 2 is the target. Stay airborne.', 'OVERWATCH', 'red', 6);
@@ -1522,7 +1622,7 @@ function dust(dt, agl) {
 }
 
 // ───────────────────────────── flow ─────────────────────────────
-function setPause(v) { paused = v; $('#pause').classList.toggle('hidden', !v); if (audio.ctx) v ? audio.ctx.suspend() : audio.ctx.resume(); }
+function setPause(v) { paused = v; $('#pause').classList.toggle('hidden', !v); if (audio.ctx) v ? ctxSuspend() : ctxResume(); }
 $('#resume').onclick = () => setPause(false);
 $('#restart2').onclick = () => location.reload();
 async function start(opts = {}) {
@@ -1565,7 +1665,7 @@ function endMission(ok, why) {
       <tr><td>Crew rating</td><td>${grade()}</td></tr>
     </table>
     <div class="btns"><button class="btn" onclick="location.reload()">FLY AGAIN</button></div>`;
-  setTimeout(() => { $('#end').classList.remove('hidden'); if (audio.ctx) audio.ctx.suspend(); }, ok ? 1500 : 400);
+  setTimeout(() => { $('#end').classList.remove('hidden'); if (audio.ctx) ctxSuspend(); }, ok ? 1500 : 400);
 }
 
 // ───────────────────────────── test hooks ─────────────────────────────
@@ -1574,7 +1674,7 @@ window.__game = {
   get exposure() { return exposure; }, get expo() { return { main: expoMain, cam: expoCam }; },
   step(sec = 1, dt = 1 / 30) { const n = Math.round(sec / dt); for (let i = 0; i < n; i++) simulate(dt); render(dt); return this.snap(); },
   snap() { return { stage: mission.stage, obj: mission.objIdx, t: +mission.t.toFixed(1), pos: heli.pos.toArray().map((v) => +v.toFixed(1)), agl: +(heli.pos.y - H(heli.pos.x, heli.pos.z)).toFixed(1), col: +heli.col.toFixed(2), landed: heli.landed, crashed: heli.crashed, s096: s096.state, face: Math.round(faceBearing()), exposure: +exposure.toFixed(1), ended: mission.ended, bag: +mission.bag.toFixed(2), board: +mission.board.toFixed(2), fuel: Math.round(heli.fuel) }; },
-  set debugCam(v) { debugCam = v; }, play096,
+  set debugCam(v) { debugCam = v; }, play096, renderScream, audio,
   trigger: trigger096, setFace(b) { s096.yaw = s096.yawTo = yawForBearing(b); s096.root.rotation.y = s096.yaw; },
 };
 requestAnimationFrame(frame);
