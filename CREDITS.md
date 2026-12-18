@@ -41,3 +41,7 @@ by Joonas Rikkonen ("Regalis") and contributors (sound: Regalis, Omniary, Class4
 phlip45, revo794, ENDSHN, Slagar, Tim Morrison, Vane Brain, Walach). https://github.com/Regalis11/scpcb
 Licensed CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/). Converted from Ogg Vorbis to AAC; otherwise unchanged.
 These five files stay under CC BY-SA 3.0.
+
+## Music — original
+`assets/music/hammer-down.flac` ("Hammer Down", flying) and `assets/music/on-point.flac` ("On Point", on foot) were composed for this game and
+rendered from code (`renderMusic` in src/main.js), with no samples. Turret servo sounds are synthesised too.
