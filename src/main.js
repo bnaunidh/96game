@@ -89,6 +89,17 @@ const [gHeli, g096, gGuard, gHaz, tFloor, tRock, tDirt, tFloorN, tSky, tMeadow, 
   tex(TX + 'aerial_rocks_02/aerial_rocks_02_diff_2k.jpg'), tex(TX + 'aerial_rocks_02/aerial_rocks_02_nor_gl_2k.jpg', false),
   tex(TX + 'snow_field_aerial/snow_field_aerial_col_2k.jpg'),
 ]).catch((e) => { loadEl.textContent = 'Could not load: ' + e.message; throw e; });
+// real models: the photoscanned fir baked to an impostor atlas, the military base pack, Poly Haven props
+const PROP_NAMES = ['rock_moss_set_01', 'rock_moss_set_02', 'fern_02', 'dead_tree_trunk', 'tree_stump_01', 'dry_branches_medium_01', 'old_tyre', 'rusted_wheel_rim_01', 'metal_jerrycan_green',
+  'old_military_crate', 'wooden_military_crate', 'ammo_box', 'portable_generator', 'flood_lights', 'concrete_road_barrier_02', 'medical_box', 'Barrel_01'];
+loadEl.textContent = 'loading terrain props …';
+const [tFirCol, tFirNor, firMeta, gMil, ...propScenes] = await Promise.all([
+  texL.loadAsync('./assets/textures/trees/fir_col.png'), texL.loadAsync('./assets/textures/trees/fir_nor.jpg'), fetch('./assets/textures/trees/fir.json').then((r) => r.json()),
+  gltfL.loadAsync('./assets/models/milbase.glb'),
+  ...PROP_NAMES.map((n) => gltfL.loadAsync(`./assets/models/props/${n}.glb`).then((g) => g.scene)),
+]).catch((e) => { loadEl.textContent = 'Could not load: ' + e.message; throw e; });
+const PROPS = Object.fromEntries(PROP_NAMES.map((n, i) => [n, propScenes[i]]));
+tFirCol.colorSpace = THREE.SRGBColorSpace; tFirCol.anisotropy = 8; tFirNor.anisotropy = 8;
 tSky.mapping = THREE.EquirectangularReflectionMapping;
 const heliDiffuse = await gHeli.parser.getDependency('texture', 0); heliDiffuse.colorSpace = THREE.SRGBColorSpace; heliDiffuse.anisotropy = 8;
 scene.background = tSky; scene.environment = tSky;
@@ -255,7 +266,7 @@ function buildTerrain() {
       float rdx = abs(vWP.x - (valleyX(vWP.z) + 120.0));
       float imp = max(max(1.0 - smoothstep(450.0, 1100.0, distance(vWP.xz, uTGT)), 1.0 - smoothstep(300.0, 800.0, distance(vWP.xz, uFOB))),
                       (1.0 - smoothstep(140.0, 480.0, rdx)) * 0.5 * smoothstep(-2500.0, -1200.0, vWP.z) * (1.0 - smoothstep(7400.0, 8400.0, vWP.z)));
-      imp = clamp(imp * ${(Math.min(1, (QS.has('lowtrees') ? 3000 : HI ? 42000 : LOW ? 8000 : 20000) / 42000) * 1.6).toFixed(2)}, 0.0, 1.0);
+      imp = clamp(imp * ${(Math.min(1, (QS.has('lowtrees') ? 3000 : HI ? 50000 : LOW ? 10000 : 26000) / 50000) * 1.6).toFixed(2)}, 0.0, 1.0);
       tCanopy = fc * mix(0.85, smoothstep(380.0, 1400.0, camD) * 0.85, smoothstep(0.25, 0.8, imp));
       vec3 floorCol = mix(mix(litter * vec3(0.42, 0.4, 0.33), meadow * 0.4, 0.3), canopy * 1.15, 0.55);   // mossy understory between trunks
       vec3 col = mix(meadow, floorCol, fc * (1.0 - tCanopy));
@@ -347,75 +358,63 @@ function canvasTex(w, h, draw) { const c = document.createElement('canvas'); c.w
 const trees = []; const treeGrid = new Map(); const treeChunksHi = [];
 const gridKey = (x, z) => `${Math.floor(x / 40)},${Math.floor(z / 40)}`;
 (function buildTrees() {
-  // procedural spruce: stacked, jagged needle cones (unit height = 1)
-  const needle = canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#2c3a25'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 2600; i++) { const v = Math.random(); g.strokeStyle = `rgba(${18 + v * 40},${32 + v * 46},${16 + v * 26},.85)`; g.lineWidth = 1 + Math.random(); const x = Math.random() * w, y = Math.random() * h; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 10, y + 4 + Math.random() * 10); g.stroke(); }
+  // the real fir (Poly Haven fir_tree_01, 7M triangles) baked into an atlas: 3 variants × front | side | top.
+  // Each tree is two crossed panels plus a top panel; per-instance variant picks the atlas row.
+  const NV = firMeta.variants.length, HW = firMeta.cw / firMeta.ch / 2;                       // panel half-width per unit height
+  const crownR = firMeta.variants.reduce((q, v) => q + v.crownRadius / v.height, 0) / NV;
+  const quad = (pts, uvs) => ({ pts, uvs });
+  const panels = [
+    quad([[-HW, 0, 0], [HW, 0, 0], [HW, 1, 0], [-HW, 1, 0]], [[0, 0], [1 / 3, 0], [1 / 3, 1], [0, 1]]),                    // front: faces +Z, u along +X
+    quad([[0, 0, HW], [0, 0, -HW], [0, 1, -HW], [0, 1, HW]], [[1 / 3, 0], [2 / 3, 0], [2 / 3, 1], [1 / 3, 1]]),            // side: faces +X, u along −Z
+    quad([[-crownR, 0.6, crownR], [crownR, 0.6, crownR], [crownR, 0.6, -crownR], [-crownR, 0.6, -crownR]], [[2 / 3, 0.5], [1, 0.5], [1, 1], [2 / 3, 1]]),   // top: faces +Y
+  ];
+  const pos = [], uv = [], nor = [], idx = [];
+  panels.forEach((pn, k) => {
+    const base = pos.length / 3, n = k === 0 ? [0, 0, 1] : k === 1 ? [1, 0, 0] : [0, 1, 0];
+    pn.pts.forEach((p, i) => { pos.push(...p); uv.push(...pn.uvs[i]); nor.push(...n); });
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   });
-  needle.wrapS = needle.wrapT = THREE.RepeatWrapping;
-  // star-shaped tiers: branch tips stick out and droop, notches sit back in shade
-  function spruce(tiers, seg, hSeg, seed, withTrunk) {
-    let ss = seed; const r1 = () => (ss = (ss * 16807) % 2147483647) / 2147483647;
-    const geos = [];
-    for (let k = 0; k < tiers; k++) {
-      const t = k / tiers, y0 = 0.09 + t * 0.81, hgt = 0.3 - t * 0.1, rad = 0.215 * (1 - t * 0.86) * (0.92 + r1() * 0.16);
-      const c = new THREE.ConeGeometry(rad, hgt, seg, hSeg, true); c.deleteAttribute('uv');
-      const pos = c.attributes.position, col = [], nor = c.attributes.normal;
-      for (let i = 0; i < pos.count; i++) {
-        const row = Math.floor(i / (seg + 1)), xi = i % (seg + 1), tip = xi % 2 === 0;
-        const ry = row / hSeg;                          // 0 top … 1 bottom
-        const j = ry === 0 ? 1 : tip ? 0.95 + r1() * 0.2 : 0.6 + r1() * 0.08;
-        pos.setX(i, pos.getX(i) * j); pos.setZ(i, pos.getZ(i) * j);
-        if (ry === 1 && tip) pos.setY(i, pos.getY(i) - 0.025 - r1() * 0.03);
-        const shade = (0.5 + 0.5 * t) * (ry === 0 ? 0.95 : tip ? 1.0 : 0.5);
-        col.push(shade, shade * 1.02, shade * 0.96);
-        // soft foliage normals: outward with an upward lean
-        const ox = pos.getX(i), oz = pos.getZ(i), l = Math.hypot(ox, oz) || 1;
-        const nn = new V3(ox / l, 0.75, oz / l).normalize(); nor.setXYZ(i, nn.x, nn.y, nn.z);
-      }
-      c.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-      c.translate(0, y0 + hgt / 2, 0); geos.push(c);
-    }
-    if (withTrunk) {
-      const trunk = new THREE.CylinderGeometry(0.01, 0.02, 0.32, 5, 1, true); trunk.deleteAttribute('uv'); trunk.translate(0, 0.16, 0);
-      trunk.setAttribute('color', new THREE.Float32BufferAttribute(new Array(trunk.attributes.position.count * 3).fill(0.22), 3));
-      geos.push(trunk);
-    }
-    return mergeGeometries(geos);
-  }
-  const geoHi = spruce(7, 10, 2, 11, true), geoLo = spruce(3, 6, 1, 5, false);
-  const LODD = 420;
-  const treeMat = (hi) => {
-    const m = new THREE.MeshStandardMaterial({ map: needle, vertexColors: true, roughness: 0.9, envMapIntensity: 0.55 });
-    m.customProgramCacheKey = () => (hi ? 'tree-hi' : 'tree-lo');     // same source text, different shader
-    m.onBeforeCompile = (sh) => {
-      sh.uniforms.uTime = uTime;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vNUv; varying float vTH; uniform float uTime;')
-        .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vNUv = vec2(atan(position.x, position.z) * 1.6, position.y * 9.0); vTH = position.y;
+  const geoTree = new THREE.BufferGeometry();
+  geoTree.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geoTree.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geoTree.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geoTree.setIndex(idx);
+  const treePatch = (sh) => {
+    sh.uniforms.uTime = uTime;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nattribute float aVar; varying float vTH; uniform float uTime;`)
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
+        { float row = (${(NV - 1).toFixed(1)} - aVar); vec2 cu = uv; cu.y = (cu.y + row) / ${NV.toFixed(1)};
+          #ifdef USE_MAP
+          vMapUv = cu;
+          #endif
+          #ifdef USE_NORMALMAP
+          vNormalMapUv = cu;
+          #endif
+          #ifdef USE_ALPHAMAP
+          vAlphaMapUv = cu;
+          #endif
+        }`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vTH = position.y;
         vec3 ip = vec3(instanceMatrix[3]);
-        float cd = distance(ip, cameraPosition);
-        ${hi ? `if (cd > ${LODD.toFixed(1)}) transformed *= 0.0;` : `if (cd < ${LODD.toFixed(1)}) transformed *= 0.0;`}
         float sw = sin(uTime * 1.1 + ip.x * 0.05 + ip.z * 0.07) * 0.012 + sin(uTime * 2.7 + ip.z * 0.3) * 0.004;
         transformed.x += sw * position.y * position.y; transformed.z += sw * 0.6 * position.y * position.y;`);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vNUv; varying float vTH;')
-        .replace('#include <map_fragment>', 'diffuseColor.rgb *= texture2D(map, vNUv).rgb * 2.6 * (0.42 + 0.58 * smoothstep(0.08, 0.85, vTH));');
-    };
-    return m;
+    if (sh.fragmentShader.includes('#include <map_fragment>')) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTH;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n      diffuseColor.rgb *= 0.78 * (0.55 + 0.45 * smoothstep(0.12, 0.85, vTH));\n      diffuseColor.a = clamp(diffuseColor.a * (1.0 + 2.2 * clamp(length(fwidth(vMapUv)) * 700.0 - 0.3, 0.0, 1.0)), 0.0, 1.0);   // far away, keep the crown solid instead of eroding to specks');
   };
-  const matHi = treeMat(true), matLo = treeMat(false);
+  const matTree = new THREE.MeshLambertMaterial({ map: tFirCol, normalMap: tFirNor, normalScale: new THREE.Vector2(0.8, 0.8), alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide });   // Lambert: foliage doesn't need PBR, and it's drawn many layers deep
+  matTree.onBeforeCompile = treePatch; matTree.customProgramCacheKey = () => 'fir-impostor';
+  const depthTree = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tFirCol, alphaTest: 0.4, side: THREE.DoubleSide });
+  depthTree.onBeforeCompile = treePatch; depthTree.customProgramCacheKey = () => 'fir-impostor-depth';
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const want = QS.has('lowtrees') ? 3000 : HI ? 42000 : LOW ? 8000 : 20000;
+  const want = QS.has('lowtrees') ? 3000 : HI ? 50000 : LOW ? 10000 : 26000;
   const importance = (x, z) => Math.max(1 - smooth(450, 1100, Math.hypot(x - TGT.x, z - TGT.z)), 1 - smooth(300, 800, Math.hypot(x - FOB.x, z - FOB.z)),
     (1 - smooth(140, 480, Math.abs(x - roadX(z)))) * 0.5 * smooth(-2500, -1200, z) * (1 - smooth(7400, 8400, z)), 0.075);
   let tries = 0;
-  while (trees.length < want && tries++ < want * 60) {
+  while (trees.length < want && tries++ < want * 70) {
     const z = -4300 + rnd() * 13000, x = valleyX(z) + (rnd() * 2 - 1) * 2900;
     const f = BK.sample(x, z, 2); if (f < 0.05 || rnd() > f * importance(x, z)) continue;
     if (Math.abs(x - roadX(z)) < 12 || Math.hypot(x - TGT.x, z - TGT.z) < CLEAR_R || Math.hypot(x - FOB.x, z - FOB.z) < 150) continue;
     const y = H(x, z); if (y > TREE_LINE + 120) continue;
-    const s = (8 + Math.pow(rnd(), 0.7) * 22) * (1 - smooth(TREE_LINE - 300, TREE_LINE + 120, y) * 0.45), yaw = rnd() * 6.283;
-    const t = { x, y, z, s, yaw, top: y + s, crown: 0.26 * s };
+    const s = (9 + Math.pow(rnd(), 0.7) * 17) * (1 - smooth(TREE_LINE - 300, TREE_LINE + 120, y) * 0.45), yaw = rnd() * 6.283;
+    const t = { x, y, z, s, yaw, top: y + s, crown: 0.2 * s, v: Math.floor(rnd() * 3) };
     trees.push(t);
     const key = gridKey(x, z); if (!treeGrid.has(key)) treeGrid.set(key, []); treeGrid.get(key).push(t);
   }
@@ -424,33 +423,56 @@ const gridKey = (x, z) => `${Math.floor(x / 40)},${Math.floor(z / 40)}`;
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color(), up = new V3(0, 1, 0);
   const cols = trees.map((t) => {
     const dead = rnd() < 0.03;
-    c.setHSL(dead ? 0.08 : 0.26 + rnd() * 0.1, dead ? 0.14 : 0.13 + rnd() * 0.17, dead ? 0.36 : 0.3 + rnd() * 0.17);
+    c.setRGB(dead ? 0.75 : 0.86 + rnd() * 0.16, dead ? 0.62 : 0.88 + rnd() * 0.14, dead ? 0.5 : 0.82 + rnd() * 0.14);
     const shade = lerp(0.55, 1, BK.sample(t.x, t.z, 0)) * lerp(0.6, 1, BK.sample(t.x, t.z, 1));
     return c.clone().multiplyScalar(shade);
   });
   const lean = trees.map(() => 0.93 + rnd() * 0.14);
-  const build = (geo, mat, cs, hi) => {
-    for (const [k, idx] of chunk(cs)) {
-      const im = new THREE.InstancedMesh(geo, mat, idx.length);
-      idx.forEach((ti, n) => { const t = trees[ti]; q.setFromAxisAngle(up, t.yaw); M.compose(new V3(t.x, t.y - 0.5, t.z), q, new V3(t.s * lean[ti], t.s, t.s * (2 - lean[ti]))); im.setMatrixAt(n, M); im.setColorAt(n, cols[ti]); });
-      im.computeBoundingSphere(); im.receiveShadow = true; im.castShadow = hi;
-      if (hi) { const [cx, cz] = k.split(',').map(Number); im.userData.c = new V3((cx + 0.5) * cs, 0, (cz + 0.5) * cs); treeChunksHi.push(im); }
-      scene.add(im);
-    }
-  };
-  build(geoHi, matHi, 240, true); build(geoLo, matLo, 1600, false);
-  treeChunksHi.lodd = LODD + 175;
+  const CS = 420;
+  for (const [, idxs] of chunk(CS)) {
+    const im = new THREE.InstancedMesh(geoTree, matTree, idxs.length); im.customDepthMaterial = depthTree;
+    const vars = new Float32Array(idxs.length);
+    idxs.forEach((ti, n) => { const t = trees[ti]; q.setFromAxisAngle(up, t.yaw); M.compose(new V3(t.x, t.y - 0.3, t.z), q, new V3(t.s * lean[ti], t.s, t.s * lean[ti])); im.setMatrixAt(n, M); im.setColorAt(n, cols[ti]); vars[n] = t.v; });
+    im.geometry = geoTree.clone(); im.geometry.setAttribute('aVar', new THREE.InstancedBufferAttribute(vars, 1));
+    im.computeBoundingSphere(); im.castShadow = true; im.receiveShadow = true; scene.add(im);
+  }
 })();
-function updateTreeLod(cam) {
-  for (const im of treeChunksHi) { const dx = im.userData.c.x - cam.position.x, dz = im.userData.c.z - cam.position.z; im.visible = dx * dx + dz * dz < treeChunksHi.lodd * treeChunksHi.lodd; }
+function updateTreeLod() { /* single LOD: impostors everywhere */ }
+// a fir is a trunk with a crown that is widest low down and tapers to the tip (matches the real tree the impostor was baked from)
+function crownRadiusAt(t, y) {
+  const u = (y - t.y) / t.s;                         // 0 at the base, 1 at the tip
+  if (u <= 0 || u >= 1) return 0;
+  if (u < 0.22) return 0.35;                         // bare trunk under the crown
+  return t.s * 0.19 * Math.pow((1 - u) / 0.78, 0.85);
 }
+// walking: anything that blocks a person (trunk + low branches)
 function treeHit(x, z, yLow, yHigh, radius) {
   const gx = Math.floor(x / 40), gz = Math.floor(z / 40);
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
     const list = treeGrid.get(`${gx + i},${gz + j}`); if (!list) continue;
-    for (const t of list) if (Math.hypot(t.x - x, t.z - z) < radius + t.crown * 0.6 && yLow < t.top && yHigh > t.y + 2) return t;
+    for (const t of list) if (Math.hypot(t.x - x, t.z - z) < radius + 0.35 && yLow < t.top && yHigh > t.y) return t;
   }
   return null;
+}
+// the rotor: a disc (radius 8.18 m, UH-60) at blade height against each crown's radius at that same height;
+// the fuselage against the crown at belly height. Returns the tightest clearance in metres (negative = contact) and the tree.
+const ROTOR_R = 8.18;
+function rotorClearance(px, py, pz, top) {
+  const gx = Math.floor(px / 40), gz = Math.floor(pz / 40), bladeY = py + top - 0.6;
+  let best = Infinity, who = null;
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+    const list = treeGrid.get(`${gx + i},${gz + j}`); if (!list) continue;
+    for (const t of list) {
+      if (py > t.top + 1) continue;
+      const d = Math.hypot(t.x - px, t.z - pz);
+      // each part only meets the tree where the tree reaches that height; above the tip there is nothing to hit
+      const rb = crownRadiusAt(t, bladeY), rf = Math.max(crownRadiusAt(t, py + 0.5), crownRadiusAt(t, py + 2.5));
+      const cr = rb > 0 ? d - ROTOR_R * 0.96 - rb : Math.max(bladeY - t.top, 0) + 50;          // blade tips against branches
+      const cf = rf > 0 ? d - 2.2 - rf : (py + 0.5 - t.top) + (d > 2.2 ? 50 : 0);               // fuselage against the crown (or sitting on the tip)
+      const c = Math.min(cr, cf); if (c < best) { best = c; who = t; }
+    }
+  }
+  return { clearance: best, tree: who };
 }
 
 // ───────────────────────────── grass in the clearings (flattens under the rotor wash) ─────────────────────────────
@@ -519,44 +541,88 @@ function updateGrass(cam) {
 }
 
 // ───────────────────────────── boulders ─────────────────────────────
-(function buildRocks() {
-  const geo = new THREE.IcosahedronGeometry(1, 2); geo.deleteAttribute('uv');
-  const p = geo.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const v = new V3().fromBufferAttribute(p, i), d = v.clone().normalize();
-    const k = 0.75 + vnoise(d.x * 2.1 + 5, d.z * 2.1 + d.y * 1.7) * 0.4 + vnoise(d.x * 6 + 2, d.y * 6 - d.z * 3) * 0.12;
-    v.copy(d).multiplyScalar(k); v.y *= 0.62; p.setXYZ(i, v.x, v.y, v.z);
+// ───────────────────────────── real props: helpers ─────────────────────────────
+// one geometry + material out of a prop scene (node transforms baked in), sitting on y = 0
+function meshOf(root) {
+  root.updateMatrixWorld(true);
+  const geos = [], mats = [];
+  root.traverse((o) => { if (o.isMesh) { const g = o.geometry.clone(); g.applyMatrix4(o.matrixWorld); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'tangent'].includes(k)) g.deleteAttribute(k); geos.push(g); mats.push(o.material); } });
+  const geo = geos.length === 1 ? geos[0] : mergeGeometries(geos, true);
+  geo.computeBoundingBox(); const b = geo.boundingBox; geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2); geo.computeBoundingBox();
+  return { geo, mat: geos.length === 1 ? mats[0] : mats };
+}
+// instanced scatter in spatial chunks (so the camera and shadow pass skip whole patches); baked terrain light tints each instance
+function scatter(name, list, { cs = 700, cast = true, maxDist = 0 } = {}) {
+  if (!list.length) return [];
+  const { geo, mat } = meshOf(PROPS[name]);
+  (Array.isArray(mat) ? mat : [mat]).forEach((m) => { m.envMapIntensity = 0.6; });
+  const cells = new Map(); list.forEach((r) => { const k = `${Math.floor(r.x / cs)},${Math.floor(r.z / cs)}`; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(r); });
+  const M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color(), out = [];
+  for (const [k, rs] of cells) {
+    const im = new THREE.InstancedMesh(geo, mat, rs.length);
+    rs.forEach((r, i) => {
+      q.setFromEuler(e.set(r.tilt || 0, r.yaw || 0, (r.tilt || 0) * 0.6)); M.compose(new V3(r.x, r.y, r.z), q, new V3(r.s * (r.sx || 1), r.s * (r.sy || 1), r.s * (r.sz || 1))); im.setMatrixAt(i, M);
+      const sh = lerp(0.6, 1, BK.sample(r.x, r.z, 0)) * lerp(0.65, 1, BK.sample(r.x, r.z, 1)) * (r.tint || 1); im.setColorAt(i, c.setRGB(sh, sh, sh));
+    });
+    im.computeBoundingSphere(); im.castShadow = cast; im.receiveShadow = true;
+    const [cx, cz] = k.split(',').map(Number); im.userData.c = new V3((cx + 0.5) * cs, 0, (cz + 0.5) * cs); im.userData.maxDist = maxDist;
+    scene.add(im); out.push(im); if (maxDist) nearOnly.push(im);
   }
-  geo.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({ map: tRock, roughness: 0.92, envMapIntensity: 0.6 });
-  mat.onBeforeCompile = (sh) => {
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOP; varying vec3 vON;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOP = position * length(vec3(instanceMatrix[0])) + vec3(instanceMatrix[3]) * 0.37; vON = normal;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vOP; varying vec3 vON;').replace('#include <map_fragment>', `
-      vec3 w3 = pow(abs(vON), vec3(4.0)); w3 /= w3.x + w3.y + w3.z;
-      vec3 rc = texture2D(map, vOP.zy/3.0).rgb*w3.x + texture2D(map, vOP.xz/3.0).rgb*w3.y + texture2D(map, vOP.xy/3.0).rgb*w3.z;
-      rc = mix(rc, rc * vec3(0.55, 0.68, 0.4), smoothstep(0.55, 0.9, vON.y) * 0.6);   // moss on top
-      diffuseColor.rgb *= rc;`);
-  };
+  return out;
+}
+const nearOnly = [];
+function updateNearOnly(cam) { for (const im of nearOnly) { const dx = im.userData.c.x - cam.position.x, dz = im.userData.c.z - cam.position.z, r = im.userData.maxDist + 500; im.visible = dx * dx + dz * dz < r * r; } }
+// one placed copy of a prop
+function place(name, x, z, yaw = 0, s = 1, parent = scene, yOff = 0) {
+  const g = PROPS[name].clone(true); g.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(g), c = b.getCenter(new V3());
+  const holder = new THREE.Group(); g.position.set(-c.x, -b.min.y, -c.z); holder.add(g);
+  holder.position.set(x, H(x, z) + yOff, z); holder.rotation.y = yaw; holder.scale.setScalar(s);
+  holder.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; if (o.material) o.material.envMapIntensity = 0.7; } });
+  parent.add(holder); return holder;
+}
+// a named object out of the military base pack, centred, base on y = 0, in its real scale
+function milPart(name) {
+  gMil.scene.updateMatrixWorld(true); let n = null; gMil.scene.traverse((o) => { if (!n && o.name === name) n = o; }); if (!n) return null;
+  const p = new V3(), qq = new THREE.Quaternion(), sc = new V3(); n.matrixWorld.decompose(p, qq, sc);
+  const c = n.clone(true); c.position.set(0, 0, 0); c.quaternion.copy(qq); c.scale.copy(sc);
+  const g = new THREE.Group(); g.add(c); g.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(g), ctr = b.getCenter(new V3()); c.position.set(-ctr.x, -b.min.y, -ctr.z);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; if (o.material) o.material.envMapIntensity = 0.7; } });
+  return g;
+}
+
+// ───────────────────────────── boulders: photoscanned mossy rock clusters ─────────────────────────────
+(function buildRocks() {
   let seed = 19; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const want = HI ? 1800 : LOW ? 400 : 900, list = [];
-  let tries = 0;
-  while (list.length < want && tries++ < want * 40) {
+  const want = HI ? 900 : LOW ? 220 : 480, lists = [[], []];
+  let tries = 0, n = 0;
+  while (n < want && tries++ < want * 40) {
     const z = -3500 + rnd() * 12000, x = valleyX(z) + (rnd() * 2 - 1) * 2400;
     const dT = Math.hypot(x - TGT.x, z - TGT.z), dF = Math.hypot(x - FOB.x, z - FOB.z);
-    if (Math.abs(x - roadX(z)) < 8 || dF < 210) continue;
+    if (Math.abs(x - roadX(z)) < 9 || dF < 215) continue;
     const near = Math.max(1 - smooth(300, 1400, dT), 1 - smooth(250, 900, dF), 0.25);
     if (rnd() > near) continue;
     const sl = slopeAt(x, z); if (sl < 0.12 && rnd() < 0.7) continue;
-    let s = 0.35 + Math.pow(rnd(), 3) * 3.6; if (dT < CLEAR_R + 20) { if (rnd() < 0.8) continue; s = Math.min(s, 0.6); }
-    list.push({ x, z, s, y: H(x, z) - s * 0.25, yaw: rnd() * 6.28, tilt: (rnd() - 0.5) * 0.5 });
+    let s = 0.1 + Math.pow(rnd(), 2.6) * 0.55; if (dT < CLEAR_R + 20) { if (rnd() < 0.8) continue; s = Math.min(s, 0.12); }
+    lists[n % 2].push({ x, z, y: H(x, z) - s * 0.35, s, yaw: rnd() * 6.28, tilt: (rnd() - 0.5) * 0.3, tint: 0.8 + rnd() * 0.3 }); n++;
   }
-  const im = new THREE.InstancedMesh(geo, mat, list.length);
-  const M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
-  list.forEach((r, i) => {
-    q.setFromEuler(e.set(r.tilt, r.yaw, r.tilt * 0.6)); M.compose(new V3(r.x, r.y, r.z), q, new V3(r.s * (0.8 + rnd() * 0.5), r.s, r.s * (0.8 + rnd() * 0.5))); im.setMatrixAt(i, M);
-    const sh = lerp(0.55, 1, BK.sample(r.x, r.z, 0)) * lerp(0.6, 1, BK.sample(r.x, r.z, 1)) * (0.75 + rnd() * 0.35); im.setColorAt(i, c.setRGB(sh, sh * 0.98, sh * 0.95));
-  });
-  im.computeBoundingSphere(); im.castShadow = im.receiveShadow = true; scene.add(im);
+  scatter('rock_moss_set_01', lists[0], { cs: 900 }); scatter('rock_moss_set_02', lists[1], { cs: 900 });
+})();
+
+// ───────────────────────────── forest edge: ferns, deadfall, stumps around the clearings ─────────────────────────────
+(function buildUnderstory() {
+  let seed = 31; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const ring = (C, r0, r1, count, fn) => { const out = []; let t = 0; while (out.length < count && t++ < count * 20) { const a = rnd() * 6.283, r = r0 + rnd() * (r1 - r0), x = C.x + Math.cos(a) * r, z = C.z + Math.sin(a) * r; if (Math.abs(x - roadX(z)) < 7 || slopeAt(x, z) > 0.45) continue; const o = fn(x, z); if (o) out.push(o); } return out; };
+  const k = HI ? 1 : LOW ? 0.3 : 0.6;
+  const fern = (x, z) => ({ x, z, y: H(x, z) - 0.05, s: 0.7 + rnd() * 0.8, yaw: rnd() * 6.28, tint: 0.7 + rnd() * 0.3 });
+  scatter('fern_02', [...ring(TGT, CLEAR_R - 30, CLEAR_R + 160, Math.round(520 * k), fern), ...ring(FOB, 130, 260, Math.round(220 * k), fern)], { cs: 150, cast: false, maxDist: 260 });
+  const log = (x, z) => ({ x, z, y: H(x, z) - 0.06, s: 1.6 + rnd() * 2.2, sy: 1 + rnd() * 0.6, sz: 1 + rnd() * 0.6, yaw: rnd() * 6.28, tilt: (rnd() - 0.5) * 0.1 });
+  scatter('dead_tree_trunk', [...ring(TGT, CLEAR_R - 10, CLEAR_R + 220, Math.round(46 * k), log), ...ring(FOB, 150, 300, Math.round(16 * k), log)], { cs: 300, maxDist: 600 });
+  const stump = (x, z) => ({ x, z, y: H(x, z) - 0.08, s: 0.6 + rnd() * 0.8, yaw: rnd() * 6.28 });
+  scatter('tree_stump_01', [...ring(TGT, CLEAR_R - 60, CLEAR_R + 200, Math.round(60 * k), stump), ...ring(FOB, 120, 280, Math.round(26 * k), stump)], { cs: 300, maxDist: 500 });
+  const br = (x, z) => ({ x, z, y: H(x, z) - 0.04, s: 0.9 + rnd() * 1.2, yaw: rnd() * 6.28 });
+  scatter('dry_branches_medium_01', [...ring(TGT, CLEAR_R - 80, CLEAR_R + 120, Math.round(90 * k), br), ...ring(FOB, 120, 220, Math.round(30 * k), br)], { cs: 200, cast: false, maxDist: 300 });
 })();
 
 // ───────────────────────────── the crash site ─────────────────────────────
@@ -608,13 +674,14 @@ const crash = new THREE.Group(); scene.add(crash);
   const scorch = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: tDirt, alphaMap: scorchA, transparent: true, depthWrite: false, roughness: 1, color: 0x8a7f72, polygonOffset: true, polygonOffsetFactor: -4 }));
   scorch.material.map = tDirt.clone(); scorch.material.map.repeat.set(4, 4); scorch.material.map.needsUpdate = true;
   scorch.rotation.x = -Math.PI / 2; scorch.scale.set(34, 22, 1); scorch.rotation.z = 0.5; scorch.position.set(TGT.x + 28, TGT.y + 0.07, TGT.z + 18); scorch.receiveShadow = true; crash.add(scorch);
-  const deb = [];
+  // what the transport was carrying, thrown clear as it rolled: real props
   let sd = 5; const rr = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 26; i++) {
-    const m = rr() < 0.5 ? plain : rr() < 0.5 ? steel : dark;
-    const b = box(0.2 + rr() * 1.4, 0.03 + rr() * 0.12, 0.2 + rr() * 1.1, m);
-    const a = rr() * 6.28, r = 4 + rr() * 22, x = TGT.x + 24 + Math.cos(a) * r, z = TGT.z + 14 + Math.sin(a) * r;
-    b.position.set(x, H(x, z) + 0.05, z); b.rotation.set((rr() - 0.5) * 0.4, rr() * 6.28, (rr() - 0.5) * 0.4); crash.add(b); deb.push(b);
+  const spill = [['old_tyre', 3], ['rusted_wheel_rim_01', 2], ['metal_jerrycan_green', 4], ['ammo_box', 4], ['medical_box', 2], ['old_military_crate', 2], ['wooden_military_crate', 3], ['Barrel_01', 3]];
+  for (const [name, count] of spill) for (let i = 0; i < count; i++) {
+    const a = rr() * 6.28, r = 5 + rr() * 20, x = TGT.x + 24 + Math.cos(a) * r, z = TGT.z + 14 + Math.sin(a) * r;
+    const h = place(name, x, z, rr() * 6.28, 1, crash);
+    if (name === 'old_tyre' || name === 'rusted_wheel_rim_01' || (name === 'Barrel_01' && rr() < 0.6)) { h.rotation.x = Math.PI / 2 * (0.85 + rr() * 0.3); h.position.y += name === 'Barrel_01' ? 0.28 : 0.08; }
+    else h.rotation.z = (rr() - 0.5) * 0.25;
   }
   // tyre ruts from the road
   const rut = new THREE.MeshStandardMaterial({ color: 0x2b241c, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3 });
@@ -703,7 +770,23 @@ let hazmats = [];
   sock.rotation.set(0, 0, 0); sock.position.set(FOB.x - 24, FOB.y + 5.8, FOB.z - 18);
   sock.lookAt(sock.position.clone().add(new V3(0.7, -0.15, 0.7))); sock.rotateX(-Math.PI / 2); fob.add(sock);
   // light mast + generator
-  const gen = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.6, 1.4), olive); gen.position.set(FOB.x + 22, FOB.y + 0.8, FOB.z + 24); gen.castShadow = true; fob.add(gen);
+  // the base proper, from the military base pack and Poly Haven props (each normalised to a real height)
+  const putMil = (name, x, z, yaw, hgt) => { const g = milPart(name); if (!g) return null; const b = new THREE.Box3().setFromObject(g), k = hgt / Math.max(0.01, b.max.y - b.min.y); g.scale.multiplyScalar(k); g.position.set(FOB.x + x, H(FOB.x + x, FOB.z + z), FOB.z + z); g.rotation.y = yaw; fob.add(g); return g; };
+  putMil('Watchtower_1', 46, -40, -0.8, 8.5); putMil('Watchtower_2', -44, 44, 2.3, 8.5);
+  putMil('Military_Outpost_1', 48, 28, -1.2, 3.4); putMil('Military_Outpost_2', 8, 48, Math.PI, 3.4);
+  for (const [x, z] of [[-20, -20], [20, -20], [-20, 20], [20, 20]]) putMil('Roadway_Light_1', x, z, Math.atan2(-x, -z), 7);
+  putMil('Gate_1', -62, 0, Math.PI / 2, 2.6);
+  putMil('Transformer', 27, 30, 0.3, 2.2);
+  [[-22, 30, 0], [-23.2, 30.4, 1], [-22.4, 31.3, 2], [-21.3, 31.1, 0.5]].forEach(([x, z, r], i) => putMil(`Metal_Barrel_${(i % 4) + 1}`, x, z, r, 0.92));
+  putMil('Toolbox_1', 30, 24, 0.4, 0.45); putMil('Toolbox_2', 31, 23, 1.1, 0.45);
+  const at2 = (x, z) => [FOB.x + x, FOB.z + z];
+  place('portable_generator', ...at2(23, 25), 0.6, 2.2, fob);
+  place('flood_lights', ...at2(-17, 17), Math.atan2(17, -17), 1, fob); place('flood_lights', ...at2(18, -18), Math.atan2(-18, 18), 1, fob);
+  for (const dz of [-9, -4, 4, 9]) place('concrete_road_barrier_02', ...at2(-71, dz), Math.PI / 2 + (Math.random() - 0.5) * 0.1, 1.5, fob);
+  [[40, -23, 0], [41.3, -23.1, 0.1], [40.6, -22.9, 0.05, 1.05]].forEach(([x, z, r, y]) => place('wooden_military_crate', ...at2(x, z), r, 1.4, fob, y || 0));
+  place('old_military_crate', ...at2(36, -26), 0.4, 1, fob);
+  [[24, -30], [24.8, -30.6], [25.2, -29.7]].forEach(([x, z]) => place('Barrel_01', ...at2(x, z), Math.random() * 6, 1.05, fob));
+  place('medical_box', ...at2(19, -14.5), 0.5, 1.2, fob); place('metal_jerrycan_green', ...at2(25.5, 26.5), 1.2, 1, fob);
   // hazmat staff waiting for the subject
   const hz = fitModel(gHaz.scene, 1.8);
   [[18, -16, 2.6], [20, -13, 2.2], [-18, 14, -0.9]].forEach(([x, z, r]) => { const c = hz.clone(); c.position.set(FOB.x + x, H(FOB.x + x, FOB.z + z), FOB.z + z); c.rotation.y = r; fob.add(c); hazmats.push(c); });
@@ -1042,7 +1125,8 @@ const foot = { active: false, used: false, done: false, pos: new V3(), yaw: 0, p
 const mission = { stage: 'preflight', t: 0, bag: 0, board: 0, deployedAt: null, inWedge: false, objIdx: 0, enragedAt: null, ended: false, flags: {} };
 
 // ───────────────────────────── nose camera (TV) ─────────────────────────────
-const camRT = new THREE.WebGLRenderTarget(800, 600, { samples: 2 });
+const camRT = new THREE.WebGLRenderTarget(800, 600, { samples: 0 });   // a grainy TV feed doesn't need anti-aliasing
+let eoFrame = 0;
 const flir = { cam: new THREE.PerspectiveCamera(30, 4 / 3, 2, 30000), spi: new V3(), fov: 30, full: false, on: true };
 flir.spi.set(FOB.x, FOB.y, FOB.z - 600);
 const eoMat = new THREE.ShaderMaterial({
@@ -1673,6 +1757,7 @@ function drawHud(fwdSpeed, vs, agl) {
   if (heli.fuel < 180) warn.push([`LOW FUEL ${Math.ceil(heli.fuel / 60)} MIN`, '#ffcf4a']);
   const dist = Math.hypot(heli.pos.x - TGT.x, heli.pos.z - TGT.z);
   if (dist > 11500) warn.push(['LEAVING THE AREA, TURN BACK', '#ffcf4a']);
+  if (heli.treeClear !== undefined && heli.treeClear < 3 && !heli.landed) warn.push([`TREES · CLEARANCE ${Math.max(0, heli.treeClear).toFixed(1)} m`, heli.treeClear < 1.2 ? '#ff4a3d' : '#ffb347']);
   if (s096.state === 'sit' && !avert && expoMain.px > 0.6) warn.push([expoMain.e > 0 ? 'ITS FACE IS IN YOUR VIEW · EYES DOWN (G)' : 'ITS FACE IS TURNED TOWARD YOU', expoMain.e > 0 ? '#ff4a3d' : '#ffb347']);
   if (s096.state === 'run') warn.push([`SCP-096 INBOUND ${Math.round(s096.root.position.distanceTo(heli.pos))} m`, '#ff4a3d']);
   if (mission.stage === 'team' && mission.bag > 0 && s096.state === 'sit') warn.push([`HOOD ${Math.round(mission.bag * 100)}%`, C]);
@@ -1763,7 +1848,8 @@ function stepHeli(dt) {
   // rotor strikes
   if (!heli.landed || heli.col > 0.2) {
     for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; const x = heli.pos.x + Math.cos(a) * 8.6, z = heli.pos.z + Math.sin(a) * 8.6; if (H(x, z) > heli.pos.y + HELI_TOP - 0.8) return crashOut('Rotor strike on the hillside!'); }
-    if (treeHit(heli.pos.x, heli.pos.z, heli.pos.y + 1, heli.pos.y + HELI_TOP, 7.8)) return crashOut('Rotor strike, we hit the trees!');
+    const rc = rotorClearance(heli.pos.x, heli.pos.y, heli.pos.z, HELI_TOP); heli.treeClear = rc.clearance;
+    if (rc.clearance < -0.4) return crashOut('Rotor strike, we hit the trees!');
   }
   if (heli.fuel <= 0) { heli.rotorRPM = Math.max(0, heli.rotorRPM - dt * 0.1); if (!mission.flags.flameout) { mission.flags.flameout = true; radio('Both engines flamed out. Fuel exhausted.', 'HAMMER 2', 'red'); } }
   if (Math.hypot(heli.pos.x - TGT.x, heli.pos.z - TGT.z) > 15000 && !mission.ended) endMission(false, 'Left the operations area');
@@ -2348,7 +2434,7 @@ function render(dt) {
     const bt = uTime.value % 1.0; navLights.top.visible = bt < 0.1; navLights.belly.visible = (bt + 0.5) % 1.0 < 0.1;
     navLights.tail.visible = (uTime.value % 1.3) < 0.07 || heli.landed;
   }
-  updateTreeLod(camera); updateGrass(camera);
+  updateTreeLod(camera); updateGrass(camera); updateNearOnly(camera);
   flares.forEach((f, i) => { const k = 0.7 + 0.3 * Math.sin(uTime.value * 23 + i * 5) * Math.sin(uTime.value * 7.3 + i * 2); f.material.opacity = k; f.scale.setScalar(1.7 + 0.6 * k); });
   renderer.shadowMap.needsUpdate = true;
   { const p = camPanel(), w = Math.round(clamp(p.w * pr, 160, flir.full ? 1600 : 900)), h = Math.round(w * 0.75); if (camRT.width !== w) camRT.setSize(w, h); }
@@ -2362,7 +2448,7 @@ function render(dt) {
     renderer.setRenderTarget(null); renderer.setViewport(0, 0, innerWidth, innerHeight);
     if (running && flir.on && !avert && !foot.active) {
       for (const gf of grassFields) gf.visible = false;          // the TV camera can't resolve blades; skip them
-      renderer.setRenderTarget(camRT); renderer.render(scene, flir.cam); renderer.setRenderTarget(null);
+      if ((eoFrame++ & 1) === 0) { renderer.setRenderTarget(camRT); renderer.render(scene, flir.cam); renderer.setRenderTarget(null); }   // the turret feed runs at half rate
       const p = camPanel(); renderer.setScissorTest(true); renderer.setScissor(p.x, innerHeight - p.y - p.h, p.w, p.h); renderer.setViewport(p.x, innerHeight - p.y - p.h, p.w, p.h);
       eoMat.uniforms.uTime.value = performance.now() / 1000; renderer.render(eoScene, eoCam);
       renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
@@ -2447,7 +2533,7 @@ window.__game = {
   get exposure() { return exposure; }, get expo() { return { main: expoMain, cam: expoCam }; },
   step(sec = 1, dt = 1 / 30) { const n = Math.round(sec / dt); for (let i = 0; i < n; i++) simulate(dt); render(dt); return this.snap(); },
   snap() { return { stage: mission.stage, obj: mission.objIdx, t: +mission.t.toFixed(1), pos: heli.pos.toArray().map((v) => +v.toFixed(1)), agl: +(heli.pos.y - H(heli.pos.x, heli.pos.z)).toFixed(1), col: +heli.col.toFixed(2), landed: heli.landed, crashed: heli.crashed, s096: s096.state, face: Math.round(faceBearing()), exposure: +exposure.toFixed(1), ended: mission.ended, bag: +mission.bag.toFixed(2), board: +mission.board.toFixed(2), fuel: Math.round(heli.fuel) }; },
-  set debugCam(v) { debugCam = v; }, play096, renderScream, renderMusic, audio, foot, startFoot, fireM4, scare, startJumpscare, holdHeight(on) { heli.altHold = on ? Math.max(3, heli.pos.y - H(heli.pos.x, heli.pos.z)) : null; },
+  set debugCam(v) { debugCam = v; }, rotorClearance, crownRadiusAt, play096, renderScream, renderMusic, audio, foot, startFoot, fireM4, scare, startJumpscare, holdHeight(on) { heli.altHold = on ? Math.max(3, heli.pos.y - H(heli.pos.x, heli.pos.z)) : null; },
   trigger: trigger096, setFace(b) { s096.yaw = s096.yawTo = yawForBearing(b); s096.root.rotation.y = s096.yaw; },
 };
 requestAnimationFrame(frame);

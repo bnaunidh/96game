@@ -1,2 +1,4 @@
 .DS_Store
 _out/
+_raw/
+_src/tools/node_modules/

@@ -45,3 +45,11 @@ These five files stay under CC BY-SA 3.0.
 ## Music — original
 `assets/music/hammer-down.flac` ("Hammer Down", flying) and `assets/music/on-point.flac` ("On Point", on foot) were composed for this game and
 rendered from code (`renderMusic` in src/main.js), with no samples. Turret servo sounds are synthesised too.
+
+## Real models (round 2)
+- Trees: **fir_tree_01** by Poly Haven (CC0), baked to an impostor atlas (`assets/textures/trees/`) with `_src/tools/bake-tree.html`.
+- Poly Haven (CC0), simplified with gltf-transform: rock_moss_set_01, rock_moss_set_02, fern_02, dead_tree_trunk, tree_stump_01,
+  dry_branches_medium_01, old_tyre, rusted_wheel_rim_01, metal_jerrycan_green, old_military_crate, wooden_military_crate, ammo_box,
+  portable_generator, flood_lights, concrete_road_barrier_02, medical_box, Barrel_01 — https://polyhaven.com
+- Forward base buildings: "GAME READY MILITARY BASE ASSET PACK" by Oxygen3D (@oxygen3d), CC BY 4.0 —
+  https://sketchfab.com/3d-models/47c0a32b43bf42abbb743458fbd95114

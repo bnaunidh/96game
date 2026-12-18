@@ -1,0 +1,99 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Tree impostor bake</title>
+<script type="importmap">{"imports":{"three":"/vendor/three.module.js","three/addons/":"/vendor/addons/"}}</script>
+<style>body{background:#333;color:#ddd;font:12px monospace}canvas{background:#555;max-width:100%}</style></head>
+<body><div id="log">baking…</div>
+<script type="module">
+// Bakes a real tree model into an impostor atlas: front | side | top, colour (albedo + alpha) and view-space normals.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const log = (t) => { document.getElementById('log').textContent += '\n' + t; };
+const SRC = new URLSearchParams(location.search).get('src') || '/_raw/fir_sapling/fir_sapling_1k.gltf';
+const CELL = 1024;
+const gltf = await new GLTFLoader().loadAsync(SRC);
+const model = gltf.scene; model.updateMatrixWorld(true);
+const box = new THREE.Box3().setFromObject(model), size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
+log(`model size ${size.toArray().map((v) => v.toFixed(2))}`);
+let tris = 0; model.traverse((o) => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
+log(`triangles ${Math.round(tris)}`);
+const CW = 512, CH = 1024;
+const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.setSize(CW, CH); renderer.setClearColor(0x000000, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene(); scene.add(model);
+const albedo = new Map(), normals = new Map(), meshes = [];
+model.traverse((o) => {
+  if (!o.isMesh) return; meshes.push(o);
+  const m = o.material, map = m.map || null;
+  albedo.set(o, new THREE.MeshBasicMaterial({ map, color: m.color, alphaTest: 0.45, side: THREE.DoubleSide }));
+  normals.set(o, new THREE.ShaderMaterial({
+    uniforms: { map: { value: map }, hasMap: { value: !!map } }, side: THREE.DoubleSide,
+    vertexShader: 'varying vec3 vN; varying vec2 vUv; void main(){ vUv = uv; vN = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: 'uniform sampler2D map; uniform bool hasMap; varying vec3 vN; varying vec2 vUv; void main(){ if (hasMap && texture2D(map, vUv).a < 0.45) discard; vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0); gl_FragColor = vec4(n * 0.5 + 0.5, 1.0); }',
+  }));
+});
+const use = (mapOf) => meshes.forEach((o) => { o.material = mapOf.get(o); });
+// the file holds several trees side by side: cluster meshes by their centre along the long axis
+const cx = (o) => new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()).x;
+const xs = meshes.map(cx).sort((p, q) => p - q);
+const gaps = []; for (let i = 1; i < xs.length; i++) gaps.push([xs[i] - xs[i - 1], (xs[i] + xs[i - 1]) / 2]);
+const cuts = gaps.filter((g) => g[0] > 1.5).map((g) => g[1]).sort((p, q) => p - q);
+const groupOf = (o) => { const x = cx(o); let k = 0; while (k < cuts.length && x > cuts[k]) k++; return k; };
+const NV = cuts.length + 1; log(`variants ${NV}`);
+const colA = document.createElement('canvas'), norA = document.createElement('canvas');
+colA.width = norA.width = CW * 3; colA.height = norA.height = CH * NV;
+const meta = { cw: CW, ch: CH, variants: [] };
+for (let v = 0; v < NV; v++) {
+  meshes.forEach((o) => { o.visible = groupOf(o) === v; });
+  const bx = new THREE.Box3(); meshes.forEach((o) => { if (o.visible) bx.expandByObject(o); });
+  const sz = bx.getSize(new THREE.Vector3()), c = bx.getCenter(new THREE.Vector3());
+  const hh = sz.y / 2 * 1.01, hw = hh * CW / CH;                     // side views: full height fills the cell
+  const crown = Math.max(sz.x, sz.z) / 2 * 1.02;                    // top view: square in the upper half of the cell
+  const views = [
+    { pos: [c.x, c.y, c.z + 200], up: [0, 1, 0], l: -hw, r: hw, t: hh, b: -hh, vp: [0, 0, CW, CH] },
+    { pos: [c.x + 200, c.y, c.z], up: [0, 1, 0], l: -hw, r: hw, t: hh, b: -hh, vp: [0, 0, CW, CH] },
+    { pos: [c.x, c.y + 200, c.z], up: [0, 0, -1], l: -crown, r: crown, t: crown, b: -crown, vp: [0, 0, CW, CW] },
+  ];
+  views.forEach((vw, i) => {
+    const cam = new THREE.OrthographicCamera(vw.l, vw.r, vw.t, vw.b, 0.1, 600);
+    cam.position.set(...vw.pos); cam.up.set(...vw.up); cam.lookAt(c); cam.updateMatrixWorld();
+    for (const [canvas, mats] of [[colA, albedo], [norA, normals]]) {
+      use(mats); renderer.setSize(vw.vp[2], vw.vp[3]); renderer.clear(); renderer.render(scene, cam);
+      canvas.getContext('2d').drawImage(renderer.domElement, i * CW, v * CH);
+    }
+  });
+  meta.variants.push({ height: sz.y, width: hw * 2, crownRadius: crown, baseY: bx.min.y - c.y + hh });
+  log(`variant ${v}: ${sz.toArray().map((q) => q.toFixed(1)).join(' x ')} m`);
+}
+const views = [0, 1, 2];
+// pad the colour into transparent pixels so mipmaps don't pull in black fringes
+const pad = (canvas, iters) => {
+  const g = canvas.getContext('2d'), W = canvas.width, Hh = canvas.height, img = g.getImageData(0, 0, W, Hh), d = img.data;
+  let src = new Uint8ClampedArray(d);
+  for (let it = 0; it < iters; it++) {
+    const out = new Uint8ClampedArray(src);
+    for (let y = 1; y < Hh - 1; y++) for (let x = 1; x < W - 1; x++) {
+      const i = (y * W + x) * 4; if (src[i + 3] > 0) continue;
+      let r = 0, gg = 0, b = 0, n = 0;
+      for (const o of [-4, 4, -W * 4, W * 4]) { const j = i + o; if (src[j + 3] > 0) { r += src[j]; gg += src[j + 1]; b += src[j + 2]; n++; } }
+      if (n) { out[i] = r / n; out[i + 1] = gg / n; out[i + 2] = b / n; out[i + 3] = 1; }
+    }
+    src = out;
+  }
+  for (let i = 0; i < d.length; i += 4) { d[i] = src[i]; d[i + 1] = src[i + 1]; d[i + 2] = src[i + 2]; if (d[i + 3] < 255 && src[i + 3] === 1) d[i + 3] = 0; }
+  g.putImageData(img, 0, 0);
+};
+// keep the alpha channel exact: copy alpha from the unpadded render into the padded RGB
+const alphaOf = colA.getContext('2d').getImageData(0, 0, colA.width, colA.height);
+pad(colA, 10);
+{ const g = colA.getContext('2d'), now = g.getImageData(0, 0, colA.width, colA.height); for (let i = 3; i < now.data.length; i += 4) now.data[i] = alphaOf.data[i]; g.putImageData(now, 0, 0); }
+document.body.append(colA, norA);
+// coverage: how much of each cell is filled (sanity check)
+const cov = views.map((v, i) => { const d = colA.getContext('2d').getImageData(i * CW, 0, CW, CH).data; let n = 0; for (let k = 3; k < d.length; k += 4) if (d[k] > 128) n++; return (n / (CW * CH) * 100).toFixed(1) + '%'; });
+log('coverage ' + cov.join(' / '));
+const save = (canvas, name) => new Promise((res) => canvas.toBlob(async (b) => { const r = await fetch('/_save?name=' + name, { method: 'POST', body: b }); res(r.status); }, 'image/png'));
+const s1 = await save(colA, 'fir_impostor_col.png'), s2 = await save(norA, 'fir_impostor_nor.png');
+await fetch('/_save?name=fir_impostor.json', { method: 'POST', body: JSON.stringify(meta) });
+log(`saved ${s1} ${s2}`);
+window.__bake = { done: true, meta, cov };
+</script></body></html>
