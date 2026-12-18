@@ -1323,7 +1323,7 @@ function beep(freq = 880, dur = 0.08, vol = 0.05) {
 function updateAudio(dt, airspeed) {
   if (!audio.ctx) return;
   const n = audio.nodes, inside = camMode === 'nose' || flir.full, t = audio.ctx.currentTime;
-  if (audio.score) { audio.score.setMood(moodFor(mission.stage, s096.state, mission.ended), t); audio.score.update(t, dt); }
+  if (audio.score) { audio.score.setMood(foot.active ? 'off' : moodFor(mission.stage, s096.state, mission.ended), t); audio.score.update(t, dt); }   // on foot, "On Point" has it
   const far = foot.active ? clamp(22 / Math.max(22, camera.position.distanceTo(heli.pos)), 0.02, 1) : 1;
   if (n.rotor) { n.rotor.s.playbackRate.setTargetAtTime(0.86 + heli.col * 0.28, t, 0.3); n.rotor.g.gain.setTargetAtTime(heli.crashed ? 0 : (inside ? 0.45 : 0.85) * (0.55 + heli.col * 0.6) * far, t, 0.2); n.rotor.f.frequency.setTargetAtTime(inside ? 1400 : 9000, t, 0.2); }
   if (n.cabin) n.cabin.g.gain.setTargetAtTime(heli.crashed ? 0 : inside ? 0.35 : 0.05, t, 0.3);
@@ -1346,7 +1346,7 @@ function updateAudio(dt, airspeed) {
   }
   if (audio.tracks) {
     const calm = !mission.ended && s096.state !== 'panic' && s096.state !== 'run';
-    const wF = calm && !foot.active ? (mission.stage === 'preflight' ? 0.4 : 0.9) : 0, wM = calm && foot.active ? 0.62 : 0;
+    const wF = calm && !foot.active && !audio.score ? (mission.stage === 'preflight' ? 0.4 : 0.9) : 0, wM = calm && foot.active ? 0.62 : 0;   // "Eyes Down" is the flight score; "Hammer Down" only if it's missing
     audio.tracks.flight.g.gain.setTargetAtTime(wF, t, wF > audio.tracks.flight.g.gain.value ? 2.2 : 0.6);
     audio.tracks.mtf.g.gain.setTargetAtTime(wM, t, wM > audio.tracks.mtf.g.gain.value ? 1.6 : 0.6);
     // the chase cue slams in the moment it starts running, and stays until it's over
