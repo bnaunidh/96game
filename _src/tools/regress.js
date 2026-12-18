@@ -1,5 +1,5 @@
 // Scripted regression for the Site-64 breach. Paste-run in the page (index.html?autostart&mute&q=low), then:
-//   await __regress.run('173')   (or '939', '106', '682', '096', 'bait', 'deaths')
+//   await __regress.run('173')   (or '939', '106', '682', '2006', '096', 'bait')
 // Each test teleports the aircraft / player and drives the sim with __game.step. Reload between tests.
 (() => {
   const G = window.__game, H = G.H, BR = G.BR;
@@ -48,6 +48,20 @@
       const hp = s.root.position; put(hp, 0, 1.4); f.slot = 3; f.swap = 0; G.key.KeyF = true; G.step(4, 1 / 20); G.key.KeyF = false;
       put(G.heli.pos, 3, 0); G.step(1, 1 / 20); land(T0.x + 10, T0.z + 40); G.step(11, 1 / 20); land(G.FOB.x, G.FOB.z); G.step(3, 1 / 20);
       return { ok: s.state === 'contained' && !G.mission.flags.enragedContain };
+    },
+    '2006'() {
+      const o = BR.byId['2006'], t = BR.t2006, film = BR.film; land(o.lz.x, o.lz.z); G.step(2.5, 1 / 30);
+      for (let k = 0; k < 3; k++) {   // three good scares: look at it, press F, hold
+        for (let i = 0; i < 400 && t.st !== 'perform'; i++) G.step(0.1, 1 / 30);
+        const f = BR.entities.forms[t.form]; G.step(0.4, 1 / 30); aim(f.root.position, f.headH * 0.6); G.step(0.05, 1 / 30);
+        G.foot.op.footKey('KeyF'); G.key.KeyF = true; for (let j = 0; j < 12; j++) { aim(f.root.position, f.headH * 0.6); G.step(0.1, 1 / 30); } G.key.KeyF = false;
+      }
+      G.step(3, 1 / 30); put(BR.BOOTH_DOOR, 0, 1.2); G.step(4, 1 / 30); G.key.KeyF = true; G.step(2.8, 1 / 30); G.key.KeyF = false;
+      put(BR.WATCH, 6, 10);
+      for (const b of [10.5, 17.5, 24.5]) { for (let i = 0; i < 500 && film.t < b + 0.05; i++) G.step(0.1, 1 / 30); G.foot.op.footKey('KeyF'); G.key.KeyF = true; G.step(0.6, 1 / 30); G.key.KeyF = false; }
+      G.step(7, 1 / 30); for (let i = 0; i < 400 && !t.inTr; i++) G.step(0.25, 1 / 30);
+      put(BR.TR_DOOR, 0.6, 0); G.key.KeyF = true; G.step(2.4, 1 / 30); G.key.KeyF = false;
+      return { ok: o.state === 'contained', hits: film.hits, fr: t.fr, dead: G.scare.t >= 0 };
     },
     bait() {
       const C = G.FOB_CELL, T0 = G.TGT; fly(T0.x + 300, T0.z + 400, 90); G.step(0.3, 1 / 20); G.trigger('canopy');

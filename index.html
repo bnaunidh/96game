@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SCP Games · Hammer Down: Site-64 Breach</title>
-<meta name="description" content="SCP Games. Fly MTF Nu-7 into the Site-64 breach and recontain SCP-096, 173, 939, 106 and 682.">
+<meta name="description" content="SCP Games. Fly MTF Nu-7 into the Site-64 breach and recontain SCP-096, 173, 939, 106, 682 and 2006.">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
 <style>
 :root{--hud:#8dffa0;--hudDim:rgba(141,255,160,.55);--red:#ff4a3d;--amber:#ffb347;--paper:#f2eee5;--ink:#16140f;--bg:#090a0b;--panel:#0e1211;--line:#233029;--mono:"SF Mono",Menlo,Consolas,monospace;--sans:-apple-system,"Helvetica Neue",Arial,sans-serif;--serif:Georgia,"Times New Roman",serif}
@@ -33,7 +33,7 @@ canvas{display:block}
 #obj{position:fixed;left:18px;top:auto;bottom:236px;width:300px;font:12px/1.45 var(--mono);background:rgba(7,9,8,.7);border:1px solid rgba(141,255,160,.16);pointer-events:none;backdrop-filter:blur(3px)}
 #obj .bbh{display:flex;justify-content:space-between;align-items:center;padding:8px 12px 6px;border-bottom:1px solid rgba(141,255,160,.14);font:600 11px var(--mono);letter-spacing:.18em;color:var(--hud)}
 #obj .bbh b{font-size:13px;color:#fff;letter-spacing:.05em}
-#obj .chips{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:8px 10px 2px}
+#obj .chips{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;padding:8px 10px 2px}
 #obj .chip{border:1px solid rgba(255,74,61,.55);background:rgba(255,74,61,.1);text-align:center;padding:3px 0 2px;line-height:1.15}
 #obj .chip b{display:block;color:#fff;font-size:12px}
 #obj .chip em{display:block;font-style:normal;font-size:10px;color:#ffb4ac}
@@ -60,6 +60,12 @@ canvas{display:block}
 .brand .sp{flex:1}
 .brand .chip{font:600 11px var(--mono);letter-spacing:.16em;color:var(--red);border:1px solid rgba(255,74,61,.5);padding:5px 10px;animation:blink 1.6s steps(2) infinite}
 @keyframes blink{50%{opacity:.35}}
+.brand .ver{font:600 11px var(--mono);letter-spacing:.16em;color:var(--hud);border:1px solid rgba(141,255,160,.4);padding:5px 10px;margin-right:8px}
+.ent.new{border-color:#5b2ea0;background:#f6f1fb}
+.ent .nw{position:absolute;right:62px;top:9px;font:700 10px var(--sans);letter-spacing:.12em;padding:2px 6px;background:#5b2ea0;color:#fff}
+.wn{border-top:0;margin-top:0;padding-top:0}
+.wn ul{margin:0;padding-left:18px}.wn li{margin:3px 0;color:#cfe0d3}.wn li b{color:#fff}
+#pause .keys{font-size:12px;margin-top:4px}
 .wrap{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:20px}
 .doc{background:var(--paper);color:var(--ink);padding:26px 30px;font:14px/1.58 var(--serif);box-shadow:0 24px 70px rgba(0,0,0,.6);position:relative}
 .doc .hdr{display:flex;align-items:center;gap:14px;border-bottom:2px solid var(--ink);padding-bottom:10px;margin-bottom:14px}
@@ -143,6 +149,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
       <svg width="40" height="40" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="43" fill="none" stroke="#e9e6dd" stroke-width="7"/><circle cx="50" cy="50" r="15" fill="none" stroke="#e9e6dd" stroke-width="7"/><g stroke="#e9e6dd" stroke-width="9"><path d="M50 4v22M50 74v22M10 73l19-11M71 38l19-11M10 27l19 11M71 62l19 11"/></g></svg>
       <div><div class="nm">SCP GAMES</div><div class="tg">SECURE · CONTAIN · PROTECT</div></div>
       <div class="sp"></div>
+      <div class="ver">v2.1 · THE DRIVE-IN UPDATE</div>
       <div class="chip">● SITE-64 BREACH IN PROGRESS</div>
     </div>
     <div class="wrap">
@@ -153,25 +160,36 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
         </div>
         <div class="stamp">LEVEL 3</div>
         <h2>Containment Breach, Site-64</h2>
-        <div class="cls">Today, 14:02 local · five anomalies uncontained</div>
-        <p>A power failure at Site-64 opened every cell on the lower levels. A transport moving SCP-096 out of the area left the road and was breached. Five anomalies are now loose across the valley, <span class="bar">█████</span> km from the nearest town.</p>
-        <p>MTF Nu-7 <b>“Hammer Down”</b> is to recontain all five. Each needs its own procedure, below. Recontain them in any order. The forward base can refuel the aircraft and replace losses.</p>
-        <h3>The five</h3>
+        <div class="cls">Today, 14:02 local · six anomalies uncontained</div>
+        <p>A power failure at Site-64 opened every cell on the lower levels. A transport moving SCP-096 out of the area left the road and was breached. Six anomalies are now loose across the valley, <span class="bar">█████</span> km from the nearest town.</p>
+        <p>MTF Nu-7 <b>“Hammer Down”</b> is to recontain all six. Each needs its own procedure, below. Recontain them in any order. The forward base can refuel the aircraft and replace losses.</p>
+        <h3>The six</h3>
         <div class="ents">
-          <div class="ent"><span class="k euclid">EUCLID</span><div class="id">SCP-096</div><div class="nk">“The Shy Guy”</div><div class="pr">Never see its face, not even on the camera. Land behind it, walk in with <b>SCRAMBLE</b> goggles, hood it, fly it to base. <b>If it sees you:</b> climb above 150 ft and bait it into the base cell.</div></div>
+          <div class="ent"><span class="k euclid">EUCLID</span><div class="id">SCP-096</div><div class="nk">“The Shy Guy”</div><div class="pr">Never see its face, not even on the camera. Land behind it, walk in with <b>SCRAMBLE</b> goggles, hood it, fly it to base. Hills, trees and teammates hide its face. <b>If it sees you:</b> climb above 150 ft and bait it into the base cell.</div></div>
           <div class="ent"><span class="k euclid">EUCLID</span><div class="id">SCP-173</div><div class="nk">“The Sculpture”</div><div class="pr">It moves only when nobody is looking. Keep your eyes on it while two officers carry the crate over it. <b>Blink</b> (Space) early, never when they're close.</div></div>
           <div class="ent"><span class="k keter">KETER</span><div class="id">SCP-939</div><div class="nk">“With Many Voices”</div><div class="pr">Blind. It hunts by sound and calls out in stolen voices. Crouch, set the <b>lure</b> in the cage, get clear, then drop the door when it's inside.</div></div>
           <div class="ent"><span class="k keter">KETER</span><div class="id">SCP-106</div><div class="nk">“The Old Man”</div><div class="pr">Walks through anything and rises up behind you. Don't let it touch you. Start the generator, arm the lure, then <b>seal</b> the chamber once it's in.</div></div>
-          <div class="ent big"><span class="k keter">KETER</span><div class="id">SCP-682</div><div class="nk">“Hard-to-Destroy Reptile”</div><div class="pr">Can't be killed, hates everything alive, and it's heading for the base. Get it chasing the helicopter, <b>100–450 ft</b> up (lower and it rips your tail off), and lead it into the acid tank.</div></div>
+          <div class="ent"><span class="k keter">KETER</span><div class="id">SCP-682</div><div class="nk">“Hard-to-Destroy Reptile”</div><div class="pr">Can't be killed, hates everything alive, and it's heading for the base. Get it chasing the helicopter, <b>100–450 ft</b> up (lower and it rips your tail off), and lead it into the acid tank.</div></div>
+          <div class="ent new"><span class="k keter">KETER</span><span class="nw">NEW</span><div class="id">SCP-2006</div><div class="nk">“Too Spooky”</div><div class="pr">Wants to scare you, and turns into whichever SCP it thinks is scariest. When it shows up, look at it and <b>act scared</b> (hold F). Then run the old monster film and scream on cue: it copies the rubber-suit monster instead.</div></div>
         </div>
       </div>
       <div class="ato">
         <h1>HAMMER DOWN</h1>
         <div class="sub">MTF NU-7 · UH-60M “HAMMER 2” · SITE-64 BREACH</div>
+        <details open class="wn">
+          <summary>WHAT'S NEW · v2.1</summary>
+          <ul>
+            <li><b>SCP-2006 “Too Spooky”</b>, the sixth anomaly, loose at the old Kettle drive-in south of the base. It borrows the other escapees' shapes. Be scared of it, then show it a movie.</li>
+            <li><b>SCP-096 plays fair:</b> its face can't trigger it through a ridge, tree crowns or a teammate's head. The camera panel says what's hiding it.</li>
+            <li><b>SCP-173:</b> the crate team boxes it faster, so one early blink is enough.</li>
+            <li>Best times start fresh for the six-anomaly breach.</li>
+            <li>Still new: landing pads with orange smoke, a HUD diamond on your next target, briefing cards, difficulty levels, the service record and the Site-64 siren.</li>
+          </ul>
+        </details>
         <h3>HOW IT WORKS</h3>
         <ol>
-          <li>Every loose anomaly is a red marker on the map (<kbd>Tab</kbd> for the big map). Fly to one.</li>
-          <li>Land at its site and you get out on foot as <b>Hammer-1</b>. The left panel shows the procedure step by step.</li>
+          <li>Every loose anomaly is a red marker on the map (<kbd>Tab</kbd> for the big map). The HUD diamond points to the nearest one; each site has a pad with orange smoke.</li>
+          <li>Land on the pad and you get out on foot as <b>Hammer-1</b>. A briefing card gives the rule, and the left panel tracks each step.</li>
           <li>When it's contained, walk back to the helicopter. Press <kbd>E</kbd> at the door to abort and come back later.</li>
           <li>SCP-682 is the exception: you catch it from the air.</li>
           <li>Land on the base pad to refuel. Progress is saved after every containment, so you can resume.</li>
@@ -184,14 +202,14 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
             <tr><td><kbd>Shift</kbd><kbd>Ctrl</kbd></td><td>collective up/down (or <kbd>R</kbd>/<kbd>F</kbd>)</td></tr>
             <tr><td><kbd>H</kbd> <kbd>V</kbd></td><td>hover hold · <b>height hold</b> (then Shift/Ctrl move the held height; take it to 0 to land)</td></tr>
             <tr><td><kbd>←↑↓→</kbd> <kbd>Z</kbd><kbd>X</kbd></td><td>slew camera · zoom (mouse wheel too)</td></tr>
-            <tr><td><kbd>C</kbd> <kbd>T</kbd></td><td>cue camera to the 096 strobe · camera full screen</td></tr>
+            <tr><td><kbd>C</kbd> <kbd>T</kbd></td><td>cue the camera to your nearest target · camera full screen</td></tr>
             <tr><td><kbd>G</kbd> (hold)</td><td>look away: eyes down, camera off</td></tr>
             <tr><td><kbd>1</kbd><kbd>2</kbd> <kbd>Tab</kbd></td><td>chase / cockpit view · big map · drag to look around</td></tr>
             <tr><td><kbd>Esc</kbd></td><td>pause and sound settings</td></tr>
             <tr><td colspan="2" style="color:#8dffa0;padding-top:8px">ON FOOT</td></tr>
             <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <kbd>Shift</kbd> <kbd>C</kbd></td><td>walk · run · crouch (quiet). Click, then move the mouse to look</td></tr>
             <tr><td><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></td><td>your three slots (they change per anomaly). Slot 2 is always the M4: click fires, <kbd>R</kbd> reloads</td></tr>
-            <tr><td><kbd>F</kbd> (hold)</td><td>use / interact (hood, lure, generator, seal…)</td></tr>
+            <tr><td><kbd>F</kbd> (hold)</td><td>use / interact (hood, lure, generator, seal, act scared…)</td></tr>
             <tr><td><kbd>Space</kbd></td><td>blink (SCP-173)</td></tr>
             <tr><td><kbd>E</kbd></td><td>at the helicopter door: get back in</td></tr>
           </table>
@@ -232,6 +250,17 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;bac
     <label>EFFECTS</label><input type="range" min="0" max="100" data-snd="fx"><output data-sndv="fx"></output>
     <label>SCORE</label><select data-snd="score"><option value="auto">Full score: Eyes Down + themes</option><option value="eyesdown">Eyes Down only (ambient)</option><option value="classic">Hammer Down theme in flight</option><option value="off">No music</option></select>
   </div>
+  <details><summary>CONTROLS</summary><table class="keys">
+    <tr><td><kbd>W</kbd><kbd>S</kbd><kbd>A</kbd><kbd>D</kbd> <kbd>Q</kbd><kbd>E</kbd></td><td>cyclic · pedals</td></tr>
+    <tr><td><kbd>Shift</kbd><kbd>Ctrl</kbd></td><td>collective up/down</td></tr>
+    <tr><td><kbd>H</kbd> <kbd>V</kbd></td><td>hover hold · height hold</td></tr>
+    <tr><td><kbd>C</kbd> <kbd>T</kbd> <kbd>G</kbd></td><td>cue camera to target · camera full screen · look away</td></tr>
+    <tr><td><kbd>1</kbd><kbd>2</kbd> <kbd>Tab</kbd></td><td>views · big map</td></tr>
+    <tr><td colspan="2" style="color:#8dffa0;padding-top:6px">ON FOOT</td></tr>
+    <tr><td><kbd>WASD</kbd> <kbd>Shift</kbd> <kbd>C</kbd></td><td>walk · run · crouch</td></tr>
+    <tr><td><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> <kbd>F</kbd></td><td>slots · hold to use / act scared</td></tr>
+    <tr><td><kbd>Space</kbd> <kbd>E</kbd></td><td>blink (173) · back into the helicopter</td></tr>
+  </table></details>
   <p style="margin-top:14px">Press <kbd>Esc</kbd> to go back to the mission. Progress is saved after each containment.</p>
   <button class="btn" id="resume">RESUME</button><button class="btn ghost" id="restart2">RESTART FROM CHECKPOINT</button></div></div>
 

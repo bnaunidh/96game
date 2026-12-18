@@ -47,9 +47,10 @@ const S939 = new V3(roadX(2700) + 430, 0, 2700);         // pump station in the 
 const S106 = new V3(roadX(8800) - 140, 0, 8800);         // Annex C, south of the base
 const S682 = new V3(valleyX(4300) - 1500, 0, 4300);      // 682's lair, up in the western hills
 const BASIN = new V3(roadX(3000) - 650, 0, 3000);        // the acid tank, west of the road
+const S2006 = new V3(roadX(7400) - 250, 0, 7400);        // the old Kettle drive-in, a kilometre south of the base
 const HT = rawH(TGT.x, TGT.z), HF = rawH(FOB.x, FOB.z);
 // flattened pads: [centre, height, full-flat radius, blend-out radius]
-const FLATS = [[S173, 140, 330], [S939, 55, 140], [S106, 90, 230], [BASIN, 70, 200]].map(([c, r0, r1]) => ({ c, h: rawH(c.x, c.z), r0, r1 }));
+const FLATS = [[S173, 140, 330], [S939, 55, 140], [S106, 90, 230], [BASIN, 70, 200], [S2006, 95, 210]].map(([c, r0, r1]) => ({ c, h: rawH(c.x, c.z), r0, r1 }));
 function H(x, z) {
   let h = rawH(x, z);
   const dt = Math.hypot(x - TGT.x, z - TGT.z); h = HT + (h - HT) * smooth(150, 480, dt);
@@ -58,9 +59,9 @@ function H(x, z) {
   return h;
 }
 TGT.y = H(TGT.x, TGT.z); FOB.y = H(FOB.x, FOB.z);
-for (const c of [S173, S939, S106, S682, BASIN]) c.y = H(c.x, c.z);
+for (const c of [S173, S939, S106, S682, BASIN, S2006]) c.y = H(c.x, c.z);
 // open ground around each site: [centre, clear radius]
-const CLEARINGS = [[S173, 270], [S939, 62], [S106, 170], [BASIN, 150]];
+const CLEARINGS = [[S173, 270], [S939, 62], [S106, 170], [BASIN, 150], [S2006, 150]];
 const clearOf = (x, z) => { let k = 1; for (const [c, r] of CLEARINGS) k *= smooth(r, r + 45, Math.hypot(x - c.x, z - c.z)); return k; };
 const inClearing = (x, z) => CLEARINGS.some(([c, r]) => Math.hypot(x - c.x, z - c.z) < r);
 function slopeAt(x, z) { const e = 3; const dx = H(x + e, z) - H(x - e, z), dz = H(x, z + e) - H(x, z - e); return Math.hypot(dx, dz) / (2 * e); }
@@ -426,7 +427,7 @@ const gridKey = (x, z) => `${Math.floor(x / 40)},${Math.floor(z / 40)}`;
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const want = QS.has('lowtrees') ? 3000 : HI ? 50000 : LOW ? 10000 : 26000;
   const importance = (x, z) => Math.max(1 - smooth(450, 1100, Math.hypot(x - TGT.x, z - TGT.z)), 1 - smooth(300, 800, Math.hypot(x - FOB.x, z - FOB.z)),
-    ...[S173, S939, S106, BASIN].map((c) => (1 - smooth(250, 800, Math.hypot(x - c.x, z - c.z))) * 0.9),
+    ...[S173, S939, S106, BASIN, S2006].map((c) => (1 - smooth(250, 800, Math.hypot(x - c.x, z - c.z))) * 0.9),
     (1 - smooth(140, 480, Math.abs(x - roadX(z)))) * 0.5 * smooth(-2500, -1200, z) * (1 - smooth(7400, 8400, z)), 0.075);
   let tries = 0;
   while (trees.length < want && tries++ < want * 70) {
@@ -559,6 +560,7 @@ buildGrass(FOB, 200, Math.round(GRASS_D * Math.PI * 200 ** 2), (x, z) => Math.ab
 buildGrass(S173, 300, Math.round(GRASS_D * 0.5 * Math.PI * 300 ** 2), (x, z) => Math.abs(x - roadX(z)) > 4.6 && !(Math.abs(x - S173.x) < 70 && z > S173.z - 75 && z < S173.z + 30));
 buildGrass(S939, 70, Math.round(GRASS_D * Math.PI * 70 ** 2), () => true);
 buildGrass(S106, 190, Math.round(GRASS_D * 0.7 * Math.PI * 190 ** 2), (x, z) => Math.hypot(x - S106.x, z - (S106.z - 18)) > 4);
+buildGrass(S2006, 165, Math.round(GRASS_D * 0.6 * Math.PI * 165 ** 2), (x, z) => { const lx = x - S2006.x, lz = z - S2006.z; return !(Math.abs(lx) < 32 && lz > -64 && lz < 2) && !(Math.abs(lx + 38) < 7 && Math.abs(lz + 46) < 2.5); });
 buildGrass(BASIN, 170, Math.round(GRASS_D * 0.6 * Math.PI * 170 ** 2), (x, z) => Math.hypot(x - BASIN.x, z - BASIN.z) > 23);
 function updateGrass(cam) {
   const p = cam.position;
@@ -1233,9 +1235,38 @@ function camPanel() {
 
 // ───────────────────────────── exposure (the rule) ─────────────────────────────
 const FACE_M = 0.3, PX_SAFE = 1.25;
+// terrain between two points: a sample every ~12 m, so a ridge kilometres away can't slip between samples
 function occluded(a, b) {
-  for (let i = 1; i < 24; i++) { const t = i / 24; const x = lerp(a.x, b.x, t), y = lerp(a.y, b.y, t), z = lerp(a.z, b.z, t); if (H(x, z) > y + 0.5) return true; }
+  const n = clamp(Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 12), 24, 420);
+  for (let i = 1; i < n; i++) { const t = i / n; const x = lerp(a.x, b.x, t), y = lerp(a.y, b.y, t), z = lerp(a.z, b.z, t); if (H(x, z) > y + 0.2) return true; }
   return false;
+}
+// anything that hides SCP-096's face from a viewer: the hillside, a tree crown, or somebody standing in the way
+function faceHidden(eye, face) {
+  if (occluded(eye, face)) return 'terrain';
+  // people: anyone whose head or body sits on the line (teammates, the driver)
+  const dir = face.clone().sub(eye), L = dir.length(); dir.divideScalar(L);
+  const blockers = team.filter((m) => m.alive && m.g && m.g.visible && m.state !== 'aboard' && m.state !== 'player').map((m) => m.pos);
+  if (crew.alive && crew.g && crew.g.visible) blockers.push(crew.pos);
+  for (const p of blockers) for (const [h, r] of [[1.62, 0.2], [1.25, 0.3], [0.8, 0.3]]) {
+    const cx = p.x - eye.x, cy = p.y + h - eye.y, cz = p.z - eye.z, along = cx * dir.x + cy * dir.y + cz * dir.z;
+    if (along < 0.3 || along > L - 0.5) continue;
+    const px = cx - dir.x * along, py = cy - dir.y * along, pz = cz - dir.z * along;
+    if (px * px + py * py + pz * pz < r * r) return 'person';
+  }
+  // forest: where the sight line runs low through the trees, the dense middle of a crown hides it
+  let thick = 0; const step = 2.5, n = Math.floor(L / step);
+  for (let i = 1; i < n; i++) {
+    const t = i / n, x = lerp(eye.x, face.x, t), y = lerp(eye.y, face.y, t), z = lerp(eye.z, face.z, t);
+    if (y - H(x, z) > 45) continue;
+    const gx = Math.floor(x / 40), gz = Math.floor(z / 40);
+    hit: for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const list = treeGrid.get(`${gx + a},${gz + b}`); if (!list) continue;
+      for (const tr of list) { if (y > tr.top || y < tr.y) continue; const r = crownRadiusAt(tr, y); if (r > 0 && Math.hypot(tr.x - x, tr.z - z) < r * 0.7) { thick += L / n; break hit; } }
+    }
+    if (thick >= 2.4) return 'trees';   // the dense middle of one crown is enough
+  }
+  return null;
 }
 const _p = new V3();
 function exposureFrom(cam, viewH) {
@@ -1243,12 +1274,13 @@ function exposureFrom(cam, viewH) {
   const hp = updHeadPos();
   const to = cam.position.clone().sub(hp); const d = to.length(); to.divideScalar(d);
   const cosA = to.dot(faceVec());
-  if (cosA < 0.17) return { e: 0, px: 0 };
+  if (cosA < 0.26) return { e: 0, px: 0 };   // more than ~75° off its face: you see the side or back of its head, not the face
   _p.copy(hp).project(cam);
   if (_p.z > 1 || Math.abs(_p.x) > 1.02 || Math.abs(_p.y) > 1.02) return { e: 0, px: 0 };
-  if (occluded(cam.position, hp)) return { e: 0, px: 0 };
+  const hid = faceHidden(cam.position, hp); exposureFrom.hidden = hid;
+  if (hid) return { e: 0, px: 0, hid };
   const px = FACE_M / d * viewH / (2 * Math.tan(cam.fov * Math.PI / 360));
-  const k = smooth(0.17, 0.77, cosA);
+  const k = smooth(0.26, 0.77, cosA);
   return { e: Math.max(0, px - PX_SAFE) * k, px: px * k };
 }
 let exposure = 0, expoMain = { e: 0, px: 0 }, expoCam = { e: 0, px: 0 };
@@ -1368,9 +1400,9 @@ async function startAudio(muted) {
 }
 // ── difficulty (title screen + pause menu) ──
 const DIFFS = {
-  easy:   { expo: 0.6, gogFault: 1.5, blink: 13, crate: 2.4, hear: 0.7, hunt: 7.2, oldman: 1.3, tp: 40, reach: 20, fobWalk: 2.2, wake: 1200, crewWait: 14 },
-  normal: { expo: 1,   gogFault: 1,   blink: 10, crate: 2.1, hear: 1,   hunt: 8.5, oldman: 1.65, tp: 30, reach: 28, fobWalk: 3, wake: 900, crewWait: 10 },
-  hard:   { expo: 1.4, gogFault: 0.7, blink: 8,  crate: 1.8, hear: 1.3, hunt: 9.5, oldman: 2.0, tp: 22, reach: 34, fobWalk: 3.8, wake: 600, crewWait: 7 },
+  easy:   { expo: 0.6, gogFault: 1.5, blink: 13, crate: 2.4, hear: 0.7, hunt: 7.2, oldman: 1.3, tp: 40, reach: 20, fobWalk: 2.2, wake: 1200, crewWait: 14, spook: 6, spookFails: 4 },
+  normal: { expo: 1,   gogFault: 1,   blink: 10, crate: 2.1, hear: 1,   hunt: 8.5, oldman: 1.65, tp: 30, reach: 28, fobWalk: 3, wake: 900, crewWait: 10, spook: 4.5, spookFails: 3 },
+  hard:   { expo: 1.4, gogFault: 0.7, blink: 8,  crate: 1.8, hear: 1.3, hunt: 9.5, oldman: 2.0, tp: 22, reach: 34, fobWalk: 3.8, wake: 600, crewWait: 7, spook: 3.5, spookFails: 2 },
 };
 const diff = () => DIFFS[SND.diff] || DIFFS.normal;
 // ── sound settings (title screen + pause menu): master, music, effects, which score ──
@@ -1398,6 +1430,28 @@ function play3d(k, pos, vol = 1, rate = 1, loop = false) {
   const ctx = audio.ctx, s = ctx.createBufferSource(); s.buffer = audio.buf[k]; s.loop = loop; s.playbackRate.value = rate;
   const g = ctx.createGain(), p = ctx.createStereoPanner(); s.connect(g).connect(p).connect(audio.nodes.master);
   const h = { s, g, p, pos, vol }; place3d(h, true); s.start(); audio.spatial.add(h); s.onended = () => audio.spatial.delete(h); return h;
+}
+// the drive-in film: a wobbly theremin score for the whole reel, and a brass stab when the monster jumps. All synthesised, all positional.
+function filmAudio(kind, pos, dur = 30) {
+  if (!audio.ctx) return null;
+  const ctx = audio.ctx, now = ctx.currentTime;
+  if (kind === 'stop') { const h = pos; if (h && h.env) { h.env.gain.setTargetAtTime(0, now, 0.15); try { h.s.stop(now + 1); } catch (e) { /* already stopped */ } } return null; }
+  const g = ctx.createGain(), p = ctx.createStereoPanner(), env = ctx.createGain(); env.connect(g).connect(p).connect(audio.nodes.master);
+  let s;
+  if (kind === 'theremin') {
+    s = ctx.createOscillator(); s.type = 'sine';
+    const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 5.6; lg.gain.value = 14; lfo.connect(lg).connect(s.frequency); lfo.start(now); lfo.stop(now + dur + 1);
+    const notes = [440, 523, 466, 392, 440, 587, 523, 349, 392, 466, 440, 330];   // a slow, swooping spooky tune
+    s.frequency.setValueAtTime(330, now);
+    for (let i = 0, t = now + 0.5; t < now + dur; i++, t += 2.4) s.frequency.setTargetAtTime(notes[i % notes.length], t, 0.35);
+    env.gain.setValueAtTime(0, now); env.gain.linearRampToValueAtTime(0.22, now + 2); env.gain.setValueAtTime(0.22, now + dur - 1.5); env.gain.linearRampToValueAtTime(0, now + dur);
+    s.connect(env); s.start(now); s.stop(now + dur + 0.5);
+  } else {   // sting: a detuned brass chord through a closing filter
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(3200, now); f.frequency.exponentialRampToValueAtTime(400, now + 1.3); f.connect(env);
+    for (const hz of [146.8, 174.6, 207.7, 293.7]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = hz * (1 + (Math.random() - 0.5) * 0.008); o.connect(f); o.start(now); o.stop(now + 1.6); s = o; }
+    env.gain.setValueAtTime(0, now); env.gain.linearRampToValueAtTime(0.32, now + 0.03); env.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+  }
+  const h = { s, g, p, env, pos, vol: 1.4 }; place3d(h, true); audio.spatial.add(h); s.onended = () => audio.spatial.delete(h); return h;
 }
 const _r3 = new V3(), _d3 = new V3();
 function place3d(h, now) {
@@ -1776,7 +1830,7 @@ const OBJ = [
   'Land within 70 m of the subject to load it',
   'Fly back and land on the forward base pad',
 ];
-// the panel: the breach board (all five), then the procedure for whatever you're doing right now
+// the panel: the breach board (all six), then the procedure for whatever you're doing right now
 let objHtml = '';
 function renderObj(force) {
   const el = $('#objl'); if (!el || !BR) return;
@@ -1784,7 +1838,7 @@ function renderObj(force) {
   const rows = [{ id: '096', name: 'SCP-096', cls: 'Euclid', st: s096.state === 'contained' ? 'contained' : ['panic', 'run'].includes(s096.state) ? 'enraged' : mission.stage === 'team' || mission.stage === 'pickup' || mission.stage === 'rtb' ? 'active' : 'loose', p: s096.root.position },
     ...BR.ops.map((o) => ({ id: o.id, name: o.name, cls: o.cls, st: o.state === 'contained' ? 'contained' : o.id === '682' && BR.t682.st !== 'dormant' ? (BR.t682.st === 'chase' ? 'following' : 'moving') : o.state, p: o.target().pos }))];
   const lab = { contained: 'CONTAINED', active: 'IN PROGRESS', loose: '', enraged: 'ENRAGED', following: 'FOLLOWING YOU', moving: 'ON THE MOVE' };
-  let html = `<div class="bbh"><span>SITE-64 BREACH</span><b>${containedCount()}/5</b></div>`;
+  let html = `<div class="bbh"><span>SITE-64 BREACH</span><b>${containedCount()}/${NTOT}</b></div>`;
   html += `<div class="chips">${rows.map((r) => `<div class="chip ${r.st}" title="${r.name}"><b>${r.id}</b><em>${r.st === 'contained' ? '✓' : r.st === 'loose' ? (d2(r.p) / 1000).toFixed(1) + 'k' : ({ active: 'NOW', enraged: '!!', following: 'LURE', moving: 'MOVE' })[r.st] || ''}</em></div>`).join('')}</div>`;
   // what to do now
   let title = '', steps = [], idx = 0, warn = false;
@@ -1910,7 +1964,7 @@ function drawHud(fwdSpeed, vs, agl) {
   if (heli.altHold !== null) { g.save(); g.fillStyle = '#9fd4ff'; g.font = `600 ${11 * d}px ${MONO}`; g.fillText(heli.altHold < 1.5 ? 'HOLD ▼ LAND' : `HOLD ${Math.round(heli.altHold * FT)}`, cx + 222 * d, cy - 26 * d); g.restore(); }
   g.fillText(heli.landed ? 'WOW · ON GROUND' : '', bx + 24 * d, by + 72 * d);
   const aboard = team.filter((m) => m.state === 'aboard').length;
-  g.fillText(`CABIN ${aboard} OPS${s096.state === 'loaded' ? ' + SCP-096' : ''} · ${containedCount()}/5 CONTAINED`, bx + 24 * d, by + 92 * d);
+  g.fillText(`CABIN ${aboard} OPS${s096.state === 'loaded' ? ' + SCP-096' : ''} · ${containedCount()}/${NTOT} CONTAINED`, bx + 24 * d, by + 92 * d);
   // distance to the current point of interest
   const nav = navGoal(), goal = nav.pos;
   const gd = Math.hypot(goal.x - heli.pos.x, goal.z - heli.pos.z), gb = bearingOf(goal.x - heli.pos.x, goal.z - heli.pos.z);
@@ -1941,6 +1995,7 @@ function drawHud(fwdSpeed, vs, agl) {
     g.strokeStyle = exposure > 0 ? '#ff6b5e' : 'rgba(255,255,255,.5)'; g.strokeRect(X + 8 * d, Y + Hp - 34 * d, ew, 8 * d);
     g.fillStyle = '#ff4a3d'; g.fillRect(X + 8 * d, Y + Hp - 34 * d, ew * clamp(exposure / 100, 0, 1), 8 * d);
     g.fillStyle = '#fff'; g.fillText('FACE EXPOSURE', X + 8 * d, Y + Hp - 40 * d);
+    { const hid = expoCam.hid || expoMain.hid; if (hid && s096.state === 'sit') { g.fillStyle = '#8dffa0'; g.fillText(`· FACE HIDDEN BY ${({ terrain: 'THE RIDGE', trees: 'TREES', person: 'A TEAMMATE' })[hid]}`, X + 8 * d + g.measureText('FACE EXPOSURE ').width, Y + Hp - 40 * d); } }
     // track box on the subject + what the camera can actually see of it
     if (s096.root.visible && (s096.state === 'sit' || s096.state === 'bagged')) {
       const c = s096.root.position.clone().add(new V3(0, 1.2, 0));
@@ -2595,7 +2650,7 @@ function stepMission(dt, info) {
   mission.t += dt;
   const st = mission.stage, d096 = Math.hypot(heli.pos.x - s096.root.position.x, heli.pos.z - s096.root.position.z);
   if (!heli.landed) heli.liftedSinceFoot = true;
-  if (st === 'preflight' && !heli.landed && info && info.agl > 12) { mission.stage = 'transit'; advance(1); radio('HAMMER 2, Overwatch. Off the pad. Five targets on your map; pick any. SCP-096 is north up the road, about 3.5 nautical miles.', 'OVERWATCH'); }
+  if (st === 'preflight' && !heli.landed && info && info.agl > 12) { mission.stage = 'transit'; advance(1); radio('HAMMER 2, Overwatch. Off the pad. Six targets on your map; pick any. SCP-096 is north up the road, about 3.5 nautical miles.', 'OVERWATCH'); }
   // the base: fuel, and replacements for anyone you lost
   if (heli.landed && heli.landedTime > 1 && Math.hypot(heli.pos.x - FOB.x, heli.pos.z - FOB.z) < 20 && !foot.active) {
     if (heli.fuel < 1190 && !mission.flags.refuel) { mission.flags.refuel = true; radio('Fuel truck\'s on you. Keep her turning.', 'CREW CHIEF', 'crew'); }
@@ -2664,7 +2719,8 @@ function stepMission(dt, info) {
 }
 
 // ───────────────────────────── the breach: progress, checkpoints ─────────────────────────────
-const ALL_IDS = ['096', '173', '939', '106', '682'];
+const ALL_IDS = ['096', '173', '939', '106', '682', '2006'];
+const NTOT = ALL_IDS.length, NWORD = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven'][NTOT];
 const containedIds = () => ALL_IDS.filter((id) => id === '096' ? s096.state === 'contained' : BR.byId[id].state === 'contained');
 const containedCount = () => containedIds().length;
 function navGoal() {
@@ -2694,11 +2750,12 @@ function contained(op) {
   const n = containedCount(); REC.contained++; saveRec();
   try { localStorage.setItem('scpg-breach', JSON.stringify({ ids: containedIds(), t: Math.round(mission.t), deaths: mission.deaths || 0 })); } catch (e) { /* storage blocked */ }
   sfx('switch', 0.6); renderObj(true);
-  if (n >= 5) { radio('All five recontained. Site-64 is secure. Bring everyone home, HAMMER.', 'OVERWATCH', 'crew', 6); setTimeout(() => endMission(true, 'Site-64 breach contained'), 9000); }
-  else radio(`${n} of 5 contained. ${5 - n} still loose.`, 'OVERWATCH', '', 7);
+  if (n >= NTOT) { radio(`All ${NWORD} recontained. Site-64 is secure. Bring everyone home, HAMMER.`, 'OVERWATCH', 'crew', 6); setTimeout(() => endMission(true, 'Site-64 breach contained'), 9000); }
+  else radio(`${n} of ${NTOT} contained. ${NTOT - n} still loose.`, 'OVERWATCH', '', 7);
 }
 // service record: best full-breach time per difficulty, lifetime containments
 const REC = (() => { try { return Object.assign({ best: {}, contained: 0, runs: 0, wins: 0, deaths: 0 }, JSON.parse(localStorage.getItem('scpg-record') || '{}')); } catch (e) { return { best: {}, contained: 0, runs: 0, wins: 0, deaths: 0 }; } })();
+if (REC.v !== 2) { REC.best = {}; REC.v = 2; }   // v2 = the six-anomaly breach; five-anomaly times aren't comparable
 const saveRec = () => { try { localStorage.setItem('scpg-record', JSON.stringify(REC)); } catch (e) { /* storage blocked */ } };
 function renderRecord() {
   const el = $('#record'); if (!el) return;
@@ -2708,7 +2765,7 @@ function renderRecord() {
     <div class="tot">${REC.contained} anomal${REC.contained === 1 ? 'y' : 'ies'} contained · ${REC.wins} of ${REC.runs} operation${REC.runs === 1 ? '' : 's'} completed</div>` : '<div class="tot">No operations on record yet.</div>';
 }
 renderRecord();
-function loadCheckpoint() { try { const c = JSON.parse(localStorage.getItem('scpg-breach') || 'null'); return c && Array.isArray(c.ids) && c.ids.length && c.ids.length < 5 ? c : null; } catch (e) { return null; } }
+function loadCheckpoint() { try { const c = JSON.parse(localStorage.getItem('scpg-breach') || 'null'); return c && Array.isArray(c.ids) && c.ids.length && c.ids.length < NTOT ? c : null; } catch (e) { return null; } }
 
 // ───────────────────────────── cameras ─────────────────────────────
 const camPos = new V3(heli.pos.x, heli.pos.y + 8, heli.pos.z + 30);
@@ -2941,8 +2998,8 @@ function showBrief(name, cls, nick, b) {
 function caption(t) { if (!capEl) return; capEl.textContent = t; capEl.classList.add('on'); clearTimeout(caption.h); caption.h = setTimeout(() => capEl.classList.remove('on'), 4200); }
 BR = createBreach({
   THREE, V3, scene, camera, H, clamp, lerp, smooth, foot, heli, key, MONO, uTime, glowTex, diff,
-  S: { S173, S939, S106, S682, BASIN, FOB, TGT },
-  models: { g173, g106, g939, g682, gHaz },
+  S: { S173, S939, S106, S682, BASIN, FOB, TGT, S2006 },
+  models: { g173, g106, g939, g682, gHaz, g096 }, filmAudio,
   canvasTex, noticeTex, drawLogo, decal, milPart, place, fitModel, occluded, bearingOf, makePerson, poseOperator, killVictim,
   radio, sfx, caption, play3d, startJumpscare, crashOut, endMission, contained,
   t: () => mission.t, now: () => performance.now() / 1000, scareT: () => scare.t, ctxTime: () => (audio.ctx ? audio.ctx.currentTime : 0),
@@ -2962,7 +3019,7 @@ async function start(opts = {}) {
   running = true; mission.diffUsed = SND.diff; renderObj(true);
   if (mission.resumed) radio(`HAMMER 2, Overwatch. Picking up where we left off: ${mission.resumed} of 5 contained. Cleared off the pad.`, 'OVERWATCH');
   else {
-    radio('HAMMER 2, Overwatch. Site-64 has breached. Five anomalies are loose in the Kettle Range. Six Nu-7 aboard. You are cleared off the pad.', 'OVERWATCH');
+    radio('HAMMER 2, Overwatch. Site-64 has breached. Six anomalies are loose in the Kettle Range. Six Nu-7 aboard. You are cleared off the pad.', 'OVERWATCH');
     radio('Every one of them on your map. Any order you like. Land at the base any time for fuel.', 'OVERWATCH', '', 5);
   }
   radio('Collective up (Shift) to lift. H gives you hover hold, V holds your height.', 'CREW CHIEF', 'crew', 9);
@@ -2970,7 +3027,7 @@ async function start(opts = {}) {
   if (audio.ctx) setTimeout(() => sfx('thunder', 0.25), 15000);
 }
 $('#go').onclick = () => start();
-{ const cp = loadCheckpoint(), b = $('#resume0'); if (b && cp) { b.classList.remove('hidden'); b.querySelector('span').textContent = `${cp.ids.length}/5 contained`; b.onclick = () => start({ resume: true }); } }
+{ const cp = loadCheckpoint(), b = $('#resume0'); if (b && cp) { b.classList.remove('hidden'); b.querySelector('span').textContent = `${cp.ids.length}/${NTOT} contained`; b.onclick = () => start({ resume: true }); } }
 { const gs = $('#gfx'); if (gs) { gs.value = GFX; gs.onchange = () => { try { localStorage.setItem('hd-gfx', gs.value); } catch (e) { /* storage blocked */ } const u = new URL(location.href); u.searchParams.set('q', gs.value); location.href = u.toString(); }; } }
 $('#go').disabled = false; $('#go').textContent = loadCheckpoint() ? 'NEW OPERATION' : 'BEGIN OPERATION'; if (loadCheckpoint()) $('#go').classList.add('ghost'); loadEl.textContent = 'Ready. Headphones recommended.';
 
@@ -2990,10 +3047,11 @@ function endMission(ok, why) {
   const rows = [['096', 'SCP-096', 'Euclid', s096.state === 'contained' ? (mission.flags.enragedContain ? 'Contained (baited into the base cell while enraged)' : 'Contained, hooded') : ['panic', 'run'].includes(s096.state) ? 'Enraged, loose' : 'Loose'],
     ...BR.ops.map((o) => [o.id, o.name, o.cls, o.state === 'contained' ? 'Contained' : 'Loose'])];
   const lines = ok
-    ? `All five anomalies that escaped Site-64 were recontained by MTF Nu-7 “Hammer Down” in ${mm} minute${mm === 1 ? '' : 's'}. ${mission.deaths ? `${mission.deaths} personnel were lost.` : 'No personnel were lost.'} Site-64 is secure.`
-    : `The operation ended at T+${mm}:${ss}: ${why}. ${n} of 5 anomalies had been recontained.${n && n < 5 ? ' Their containment holds; you can resume from this checkpoint.' : ''} <span class="bar">████████ ███████</span>.`;
+    ? `All ${NWORD} anomalies that escaped Site-64 were recontained by MTF Nu-7 “Hammer Down” in ${mm} minute${mm === 1 ? '' : 's'}. ${mission.deaths ? `${mission.deaths} personnel were lost.` : 'No personnel were lost.'} Site-64 is secure.`
+    : `The operation ended at T+${mm}:${ss}: ${why}. ${n} of ${NTOT} anomalies had been recontained.${n && n < NTOT ? ' Their containment holds; you can resume from this checkpoint.' : ''} <span class="bar">████████ ███████</span>.`;
   const cp = !ok && loadCheckpoint();
-  const TIPS = [[/173/, 'Blink (Space) while the crate team is far from it. Never let your eyes run out while they are close.'],
+  const TIPS = [[/2006/, 'Every time SCP-2006 shows itself, turn to face it and hold F. Never shoot it, and never leave it waiting.'],
+    [/173/, 'Blink (Space) while the crate team is far from it. Never let your eyes run out while they are close.'],
     [/939/, 'Crouch (C) anywhere within 80 m of it, and never run or shoot. If it hunts you, get back beside the rotor.'],
     [/106/, 'Keep moving between holds, and put ten rounds into it when it gets close: it goes under for twelve seconds.'],
     [/682.*(tail|reared)/i, 'Stay above about 100 ft while it follows you. It can only reach a low aircraft.'],
@@ -3014,13 +3072,13 @@ function endMission(ok, why) {
     <table>
       <tr><td>Outcome</td><td>${why}</td></tr>
       <tr><td>Mission time</td><td>${mm}:${ss}</td></tr>
-      <tr><td>Contained</td><td>${n} of 5</td></tr>
+      <tr><td>Contained</td><td>${n} of ${NTOT}</td></tr>
       <tr><td>Casualties</td><td>${mission.deaths ? mission.deaths + ' killed' : 'none'}</td></tr>
       <tr><td>Peak face exposure (096)</td><td>${Math.round(heli.maxExpo)}%</td></tr>
       <tr><td>Difficulty</td><td>${({ easy: 'Easy', normal: 'Normal', hard: 'Hard' })[SND.diff] || 'Normal'}${mission.diffMixed ? ' (changed mid-operation)' : ''}</td></tr>
       <tr><td>Crew rating</td><td>${grade()}</td></tr>
     </table>
-    <div class="btns">${cp ? `<button class="btn" id="endResume">RESUME · ${cp.ids.length}/5 KEPT</button>` : ''}<button class="btn ghost" id="endNew">${ok ? 'FLY AGAIN' : 'NEW OPERATION'}</button></div>`;
+    <div class="btns">${cp ? `<button class="btn" id="endResume">RESUME · ${cp.ids.length}/${NTOT} KEPT</button>` : ''}<button class="btn ghost" id="endNew">${ok ? 'FLY AGAIN' : 'NEW OPERATION'}</button></div>`;
   setTimeout(() => {
     $('#end').classList.remove('hidden'); if (audio.ctx) ctxSuspend();
     const r = $('#endResume'); if (r) r.onclick = () => { const u = new URL(location.href); u.searchParams.set('resume', '1'); u.searchParams.delete('autostart'); location.href = u.toString(); };
@@ -3036,6 +3094,7 @@ window.__game = {
   snap() { return { stage: mission.stage, obj: mission.objIdx, t: +mission.t.toFixed(1), pos: heli.pos.toArray().map((v) => +v.toFixed(1)), agl: +(heli.pos.y - H(heli.pos.x, heli.pos.z)).toFixed(1), col: +heli.col.toFixed(2), landed: heli.landed, crashed: heli.crashed, s096: s096.state, face: Math.round(faceBearing()), exposure: +exposure.toFixed(1), ended: mission.ended, bag: +mission.bag.toFixed(2), board: +mission.board.toFixed(2), fuel: Math.round(heli.fuel) }; },
   BR, startFootOp: (id) => startFoot(BR.byId[id]), exitFoot, contain096, containedIds, renderObj, SND, applySound, loadCheckpoint, FOB_CELL,
   set debugCam(v) { debugCam = v; }, crew, victims, rotorClearance, crownRadiusAt, play096, renderScream, renderMusic, audio, foot, startFoot, fireM4, scare, startJumpscare, holdHeight(on) { heli.altHold = on ? Math.max(3, heli.pos.y - H(heli.pos.x, heli.pos.z)) : null; },
+  faceHidden, exposureFrom, updHeadPos, faceVec, occluded,
   trigger: trigger096, setFace(b) { s096.yaw = s096.yawTo = yawForBearing(b); s096.root.rotation.y = s096.yaw; },
 };
 requestAnimationFrame(frame);

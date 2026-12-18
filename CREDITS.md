@@ -6,6 +6,7 @@
 - **SCP-096** ("The Shy Guy") was created by **Dr Dan** for the SCP Wiki — https://scp-wiki.wikidot.com/scp-096 — licensed **CC BY-SA 3.0**. The in-game briefing is a short paraphrase. This game, as a derivative, is shared under CC BY-SA 3.0 as well.
 - MTF Nu-7 ("Hammer Down") is SCP Wiki canon (CC BY-SA 3.0).
 - **SCP-173** (Moto42), **SCP-939**, **SCP-106** and **SCP-682**: SCP Wiki, CC BY-SA 3.0, authors as credited on each page — https://scp-wiki.wikidot.com/scp-173 · /scp-939 · /scp-106 · /scp-682. Briefings are short paraphrases; Site-64 and its breach are invented for this game.
+- **SCP-2006** ("Too Spooky"): SCP Wiki, CC BY-SA 3.0, authors as credited on its page — https://scp-wiki.wikidot.com/scp-2006. The drive-in, the film *The Thing from Kettle Lake* and the rubber-suit monster are original to this game; the film, its theremin score and the stings are drawn and synthesised in code (no outside assets).
 
 ## 3D models (Sketchfab, CC BY 4.0)
 | Model | Author | Link |
