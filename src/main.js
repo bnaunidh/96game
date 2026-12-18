@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Score, moodFor } from './music.js';   // "Eyes Down", the mission score
 
 const V3 = THREE.Vector3;
 const $ = (s) => document.querySelector(s);
@@ -792,7 +793,7 @@ let rotorPivot, tailPivot, HELI_TOP = 5; const navLights = {}; const livery = []
 })();
 const heli = {
   pos: new V3(FOB.x, FOB.y + 0.35, FOB.z), vel: new V3(), yaw: Math.PI * 0.08, pitch: 0, roll: 0,
-  col: 0, landed: true, crashed: false, fuel: 1200, hover: false, rotorRPM: 1, landedTime: 0, maxExpo: 0,
+  col: 0, landed: true, crashed: false, fuel: 1200, hover: false, altHold: null, rotorRPM: 1, landedTime: 0, maxExpo: 0,
 };
 const tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler(0, 0, 0, 'YXZ');
 function heliQuat() { tmpE.set(heli.pitch, heli.yaw, heli.roll, 'YXZ'); return tmpQ.setFromEuler(tmpE); }
@@ -1035,6 +1036,9 @@ const team = [];
     team.push({ g, head, blind, bones, pos: new V3(), state: 'aboard', phase: Math.random() * 6, slot: i, moving: 0 });
   }
 })();
+// on foot: after you set down, you're Hammer-1 on point with SCRAMBLE goggles, an M4 and the hood
+const foot = { active: false, used: false, done: false, pos: new V3(), yaw: 0, pitch: 0, slot: 2, goggles: true, gog: 'ok', gogT: 0, nextFault: 22, faultLen: 3, bagT: 0, bob: 0, moving: 0,
+  ammo: 30, mags: 3, reloadT: 0, recoil: 0, flashT: 0, facePx: 0, faceSeen: false, masked: false, swap: 0 };
 const mission = { stage: 'preflight', t: 0, bag: 0, board: 0, deployedAt: null, inWedge: false, objIdx: 0, enragedAt: null, ended: false, flags: {} };
 
 // ───────────────────────────── nose camera (TV) ─────────────────────────────
@@ -1100,18 +1104,31 @@ addEventListener('keydown', (e) => {
   if (!running) return;
   if (e.code === 'Escape') setPause(!paused);
   if (paused) return;
+  if (foot.active) { footKey(e.code); return; }
   if (e.code === 'KeyC') { flir.spi.copy(STROBE); flir.fov = Math.min(flir.fov, 12); sfx('switch'); }
   if (e.code === 'KeyT') { flir.full = !flir.full; sfx('switch'); }
   if (e.code === 'KeyH') { heli.hover = !heli.hover; sfx('switch'); radio(heli.hover ? 'Hover hold on.' : 'Hover hold off.', 'CREW CHIEF', 'crew'); }
+  if (e.code === 'KeyV') {
+    sfx('switch');
+    if (heli.altHold !== null) { heli.altHold = null; radio('Height hold off. Your collective.', 'CREW CHIEF', 'crew'); }
+    else if (heli.landed || heli.crashed) radio('Lift off first, then hold height.', 'CREW CHIEF', 'crew');
+    else { heli.altHold = Math.max(3, heli.pos.y - H(heli.pos.x, heli.pos.z)); radio(`Height hold on, ${Math.round(heli.altHold * FT)} feet. Shift and Ctrl move it.`, 'CREW CHIEF', 'crew'); }
+  }
   if (e.code === 'Digit1') camMode = 'chase';
   if (e.code === 'Digit2') camMode = 'nose';
   if (e.code === 'Tab') mapBig = !mapBig;
 });
 addEventListener('keyup', (e) => { key[e.code] = false; });
 addEventListener('blur', () => { for (const k in key) key[k] = false; });
-canvas.addEventListener('mousedown', () => { dragging = true; });
+canvas.addEventListener('mousedown', (e) => {
+  if (foot.active) { if (document.pointerLockElement !== canvas) { canvas.requestPointerLock?.(); } else if (e.button === 0) fireM4(); return; }
+  dragging = true;
+});
 addEventListener('mouseup', () => { dragging = false; });
-addEventListener('mousemove', (e) => { if (!dragging) return; camYaw -= e.movementX * 0.005; camPitch = clamp(camPitch + e.movementY * 0.004, -0.5, 1.2); });
+addEventListener('mousemove', (e) => {
+  if (foot.active) { if (document.pointerLockElement === canvas || dragging) { foot.yaw -= e.movementX * 0.0022; foot.pitch = clamp(foot.pitch - e.movementY * 0.0022, -1.3, 1.3); } return; }
+  if (!dragging) return; camYaw -= e.movementX * 0.005; camPitch = clamp(camPitch + e.movementY * 0.004, -0.5, 1.2);
+});
 addEventListener('wheel', (e) => { if (!running) return; flir.fov = clamp(flir.fov * (e.deltaY > 0 ? 1.15 : 0.87), 1.2, 40); }, { passive: true });
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); if (post) post.resize(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); sizeHud(); });
 
@@ -1131,6 +1148,7 @@ async function startAudio(muted) {
   const sbus = audio.nodes.scream = ctx.createGain(); sbus.gain.value = 2.2; sbus.connect(lim);
   audio.screamBufs = Promise.all([renderScream('panic', 13.5, 11), renderScream('run', 6, 23)]);     // fallback if the real files fail
   const mus = audio.nodes.music = ctx.createGain(); mus.gain.value = 0.6; mus.connect(lim);
+  audio.score = new Score(ctx, mus);   // follows the mission stage; steps aside for 096's own score when it screams
   // its quiet sobbing, heard when you're near it (muffled from inside the cabin)
   if (audio.buf.s96sob) { const s = ctx.createBufferSource(); s.buffer = audio.buf.s96sob; s.loop = true; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 8000; const g = ctx.createGain(); g.gain.value = 0; s.connect(f).connect(g).connect(master); s.start(); audio.nodes.sob = { s, f, g }; }
   const loop = (k, gain) => { if (!audio.buf[k]) return null; const s = ctx.createBufferSource(); s.buffer = audio.buf[k]; s.loop = true; const g = ctx.createGain(); g.gain.value = gain; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 9000; s.connect(f).connect(g).connect(master); s.start(); return { s, g, f }; };
@@ -1160,6 +1178,7 @@ function beep(freq = 880, dur = 0.08, vol = 0.05) {
 function updateAudio(dt, airspeed) {
   if (!audio.ctx) return;
   const n = audio.nodes, inside = camMode === 'nose' || flir.full, t = audio.ctx.currentTime;
+  if (audio.score) { audio.score.setMood(moodFor(mission.stage, s096.state, mission.ended), t); audio.score.update(t, dt); }
   if (n.rotor) { n.rotor.s.playbackRate.setTargetAtTime(0.86 + heli.col * 0.28, t, 0.3); n.rotor.g.gain.setTargetAtTime(heli.crashed ? 0 : (inside ? 0.45 : 0.85) * (0.55 + heli.col * 0.6), t, 0.2); n.rotor.f.frequency.setTargetAtTime(inside ? 1400 : 9000, t, 0.2); }
   if (n.cabin) n.cabin.g.gain.setTargetAtTime(heli.crashed ? 0 : inside ? 0.35 : 0.05, t, 0.3);
   if (n.wind) n.wind.g.gain.setTargetAtTime(smooth(8, 75, airspeed) * 0.35, t, 0.4);
@@ -1298,7 +1317,7 @@ const OBJ = [
   'Fly north up the valley to the crash site',
   'Put the camera on SCP-096 (zoom ≤ 8°, C cues the strobe). Never on its face',
   'Land behind it, outside the red wedge, 100–400 m away',
-  'Watch over the team while they bag it. Hold G to look away',
+  'Get out and hood it yourself: SCRAMBLE on (1), hood in hand (3), hold F',
   'Land within 70 m of the subject to load it',
   'Fly back and land on the forward base pad',
 ];
@@ -1354,7 +1373,8 @@ function drawHud(fwdSpeed, vs, agl) {
   const g = hx, W = hud.width, Hh = hud.height, d = HDPR;
   g.clearRect(0, 0, W, Hh);
   if (!running) return;
-  if (avert) { g.fillStyle = 'rgba(4,5,5,.94)'; g.fillRect(0, 0, W, Hh); g.fillStyle = '#8dffa0'; g.font = `600 ${16 * d}px ${MONO}`; g.textAlign = 'center'; g.fillText('EYES DOWN, INSTRUMENTS ONLY', W / 2, Hh / 2 - 60 * d); g.textAlign = 'left'; }
+  if (avert) { g.fillStyle = 'rgba(4,5,5,.94)'; g.fillRect(0, 0, W, Hh); g.fillStyle = '#8dffa0'; g.font = `600 ${16 * d}px ${MONO}`; g.textAlign = 'center'; g.fillText(foot.active ? 'EYES DOWN' : 'EYES DOWN, INSTRUMENTS ONLY', W / 2, Hh / 2 - 60 * d); g.textAlign = 'left'; }
+  if (foot.active) { drawFootHud(g, W, Hh, d); const ms = 190 * d; g.shadowBlur = 0; drawMap(W - ms - 16 * d, 16 * d, ms); return; }
   const C = '#8dffa0';
   g.fillStyle = C; g.strokeStyle = C; g.lineWidth = 1.5 * d; g.font = `${13 * d}px ${MONO}`;
   g.shadowColor = 'rgba(0,0,0,.7)'; g.shadowBlur = 3 * d;
@@ -1389,7 +1409,8 @@ function drawHud(fwdSpeed, vs, agl) {
   g.strokeRect(bx, by, 16 * d, 150 * d); g.fillRect(bx, by + 150 * d * (1 - heli.col), 16 * d, 150 * d * heli.col);
   g.fillText(`TRQ ${Math.round(heli.col * 112)}%`, bx + 24 * d, by + 12 * d);
   g.fillText(`FUEL ${Math.floor(heli.fuel / 60)}:${String(Math.floor(heli.fuel % 60)).padStart(2, '0')}`, bx + 24 * d, by + 32 * d);
-  g.fillText(heli.hover ? 'HOVER HOLD' : '', bx + 24 * d, by + 52 * d);
+  g.fillText([heli.hover ? 'HOVER HOLD' : '', heli.altHold !== null ? (heli.altHold < 1.5 ? 'HGT HOLD · LANDING' : `HGT HOLD ${Math.round(heli.altHold * FT)} ft`) : ''].filter(Boolean).join(' · '), bx + 24 * d, by + 52 * d);
+  if (heli.altHold !== null) { g.save(); g.fillStyle = '#9fd4ff'; g.font = `600 ${11 * d}px ${MONO}`; g.fillText(heli.altHold < 1.5 ? 'HOLD ▼ LAND' : `HOLD ${Math.round(heli.altHold * FT)}`, cx + 222 * d, cy - 26 * d); g.restore(); }
   g.fillText(heli.landed ? 'WOW · ON GROUND' : '', bx + 24 * d, by + 72 * d);
   const aboard = team.filter((m) => m.state === 'aboard').length;
   g.fillText(`CABIN ${aboard} OPS${s096.state === 'loaded' ? ' + SCP-096' : ''}`, bx + 24 * d, by + 92 * d);
@@ -1481,11 +1502,31 @@ function stepHeli(dt) {
   const hfw = new V3(-Math.sin(heli.yaw), 0, -Math.cos(heli.yaw)), hrt = new V3(Math.cos(heli.yaw), 0, -Math.sin(heli.yaw));
   const air = heli.vel.clone().sub(WIND).sub(gust);
   const fwdSpd = air.dot(hfw), sideSpd = air.dot(hrt), hs = Math.hypot(air.x, air.z);
-  let cp = (key.KeyW ? 1 : 0) - (key.KeyS ? 1 : 0), cr = (key.KeyD ? 1 : 0) - (key.KeyA ? 1 : 0);
-  const yawIn = (key.KeyE ? 1 : 0) - (key.KeyQ ? 1 : 0);
+  const hands = !foot.active;
+  let cp = hands ? (key.KeyW ? 1 : 0) - (key.KeyS ? 1 : 0) : 0, cr = hands ? (key.KeyD ? 1 : 0) - (key.KeyA ? 1 : 0) : 0;
+  const yawIn = hands ? (key.KeyE ? 1 : 0) - (key.KeyQ ? 1 : 0) : 0;
   if (heli.hover && !cp && !cr) { const gv = heli.vel; cp = clamp(-gv.dot(hfw) * 0.09, -0.7, 0.7); cr = clamp(-gv.dot(hrt) * 0.09, -0.7, 0.7); }
-  if (key.ShiftLeft || key.ShiftRight || key.KeyR) heli.col = Math.min(1, heli.col + 0.42 * dt);
-  if (key.ControlLeft || key.ControlRight || key.KeyF) heli.col = Math.max(0, heli.col - 0.42 * dt);
+  const colUp = hands && (key.ShiftLeft || key.ShiftRight || key.KeyR), colDn = hands && (key.ControlLeft || key.ControlRight || key.KeyF);
+  if (heli.altHold !== null) {
+    // HEIGHT HOLD: collective flies itself to a radar altitude; Shift/Ctrl move the held height instead
+    const rate = 4 + heli.altHold * 0.06;
+    if (colUp) heli.altHold = Math.min(900, heli.altHold + rate * dt);
+    if (colDn) heli.altHold = Math.max(0, heli.altHold - rate * dt);
+    // terrain under us and along the flight path (1.5 s and 3 s ahead), so it climbs before a ridge, not into it
+    const vx = heli.vel.x, vz = heli.vel.z, px = heli.pos.x, pz = heli.pos.z;
+    const ground = Math.max(H(px, pz), H(px + vx * 1.5, pz + vz * 1.5), H(px + vx * 3, pz + vz * 3));
+    const aglNow = heli.pos.y - H(px, pz);
+    let vsCmd;
+    if (heli.altHold < 1.5) vsCmd = aglNow > 6 ? -2.5 : -0.7;                     // let down gently and land
+    else vsCmd = clamp((ground + heli.altHold - heli.pos.y) * 0.55, -6, 9);
+    const geH = 1 + 0.14 * (1 - smooth(0, 15, aglNow)), etlH = 1 + 0.12 * smooth(8, 22, hs), densH = 1 - heli.pos.y / 32000;
+    const colHover = 1 / (1.78 * geH * etlH * densH * Math.max(0.2, heli.rotorRPM) * Math.max(0.5, _up.y));
+    const want = clamp(colHover + (vsCmd - heli.vel.y) * 0.075, 0, 1);
+    heli.col += (want - heli.col) * Math.min(1, dt * 3.5);
+  } else {
+    if (colUp) heli.col = Math.min(1, heli.col + 0.42 * dt);
+    if (colDn) heli.col = Math.max(0, heli.col - 0.42 * dt);
+  }
   if (avert) { cp *= 0.6; cr *= 0.6; }
   // attitude (SAS attitude-command)
   const tP = heli.landed ? 0 : -cp * 0.34 + clamp(fwdSpd * 0.0012, -0.03, 0.03);
@@ -1519,6 +1560,7 @@ function stepHeli(dt) {
     heli.pos.y = gh2; heli.vel.y = Math.max(0, heli.vel.y);
     heli.vel.x *= Math.max(0, 1 - dt * 5); heli.vel.z *= Math.max(0, 1 - dt * 5);
     heli.landed = true;
+    if (heli.altHold !== null && heli.altHold < 1.5) { heli.altHold = null; heli.col = Math.min(heli.col, 0.35); radio('Touchdown. Height hold off.', 'CREW CHIEF', 'crew'); }
   } else if (heli.pos.y > gh2 + 0.15) heli.landed = false;
   heli.landedTime = heli.landed ? heli.landedTime + dt : 0;
   // rotor strikes
@@ -1554,13 +1596,15 @@ function step096(dt) {
     s096.panicT += dt;
     if (s096.panicT > 13) { s096.state = 'run'; s096.runT = 0; play096('Run', 0.4); startChase(); radio('It\'s moving. It\'s coming for the aircraft!', 'HAMMER ACTUAL', 'red'); }
   } else if (s096.state === 'run') {
-    const to = new V3(heli.pos.x - r.position.x, 0, heli.pos.z - r.position.z); const d = to.length();
+    const prey = foot.active ? foot.pos : heli.pos;
+    const to = new V3(prey.x - r.position.x, 0, prey.z - r.position.z); const d = to.length();
     s096.runT = (s096.runT || 0) + dt;
     const v = lerp(45, 95, smooth(0, 3.5, s096.runT));          // bolts off at ~160 km/h and tops out around 340 km/h
     if (d > 6) { to.divideScalar(d); r.position.addScaledVector(to, Math.min(d - 5, v * dt)); r.rotation.y = Math.atan2(to.x, to.z); }
     r.position.y = H(r.position.x, r.position.z);
     const agl = heli.pos.y - H(heli.pos.x, heli.pos.z);
-    if (d < 14 && agl < 45 && !mission.ended) { mission.flags.caught = true; radio('It\'s on the airframe. It\'s inside the cabin!', 'HAMMER 2', 'red'); heli.crashed = true; heli.col = 0; setTimeout(() => endMission(false, 'SCP-096 reached the aircraft'), 2200); }
+    if (foot.active && d < 3.2 && !mission.ended) { mission.flags.caught = true; radio('It\'s on Hammer-1. It\'s on him!', 'HAMMER ACTUAL', 'red'); setTimeout(() => endMission(false, 'SCP-096 reached you'), 900); }
+    if (!foot.active && d < 14 && agl < 45 && !mission.ended) { mission.flags.caught = true; radio('It\'s on the airframe. It\'s inside the cabin!', 'HAMMER 2', 'red'); heli.crashed = true; heli.col = 0; setTimeout(() => endMission(false, 'SCP-096 reached the aircraft'), 2200); }
     if (d < 30) play096('Attack', 0.3); else play096('Run', 0.3);
   }
   // hood follows the head
@@ -1573,6 +1617,168 @@ function trigger096(src) {
   radio('It\'s screaming. Hands over its face. HAMMER, pull back, pull back!', 'HAMMER ACTUAL', 'red', 2.5);
   radio('All units: SCP-096 is in its distress phase. HAMMER 2 is the target. Stay airborne.', 'OVERWATCH', 'red', 6);
   for (const m of team) if (m.state === 'walk' || m.state === 'hood') m.state = 'retreat';
+}
+
+// ───────────────────────────── on foot: Hammer-1 ─────────────────────────────
+const viewmodel = new THREE.Group(); camera.add(viewmodel); scene.add(camera);
+const vmRifle = new THREE.Group(), vmHood = new THREE.Group();
+function buildViewmodel() {
+  const k = mtfKit(); const r = k.rifle.clone(); r.rotation.y = Math.PI / 2; r.scale.setScalar(0.85); vmRifle.add(r);
+  const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(1, 0.7, 0.3).multiplyScalar(6), blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+  flash.position.set(0, 0.01, -0.5); flash.scale.setScalar(0.25); flash.visible = false; vmRifle.add(flash); vmRifle.userData.flash = flash;
+  const glove = new THREE.MeshStandardMaterial({ color: 0x1d1e1b, roughness: 0.9 });
+  const hand = (x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.1), glove); m.position.set(x, y, z); return m; };
+  vmRifle.add(hand(0, -0.06, 0.08), hand(-0.01, -0.03, -0.25));
+  vmRifle.position.set(0.17, -0.16, -0.32);
+  const hood = buildHood(); hood.scale.setScalar(0.9); hood.rotation.set(0.3, 0.4, 0.2); vmHood.add(hood, hand(0.03, -0.1, 0.05), hand(-0.07, -0.08, 0.03));
+  vmHood.position.set(0.16, -0.2, -0.38);
+  viewmodel.add(vmRifle, vmHood); viewmodel.visible = false;
+  viewmodel.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.renderOrder = 10; } });
+}
+function updateViewmodel(dt) {
+  foot.recoil = Math.max(0, foot.recoil - dt * 9); foot.flashT = Math.max(0, foot.flashT - dt); foot.swap = Math.max(0, foot.swap - dt);
+  const bobX = Math.cos(foot.bob * 0.5) * 0.012 * foot.moving, bobY = Math.abs(Math.sin(foot.bob)) * 0.012 * foot.moving;
+  const down = foot.swap > 0 ? Math.sin(foot.swap / 0.45 * Math.PI) * 0.25 : 0;
+  vmRifle.visible = foot.slot === 2; vmHood.visible = foot.slot === 3;
+  const reloadDip = foot.reloadT > 0 ? Math.sin(Math.min(1, foot.reloadT / 2.2) * Math.PI) * 0.18 : 0;
+  vmRifle.position.set(0.19 + bobX, -0.19 - bobY - down - reloadDip, -0.36 + foot.recoil * 0.05); vmRifle.rotation.set(foot.recoil * 0.08 + reloadDip, 0, reloadDip * 0.8);
+  vmHood.position.set(0.16 + bobX, -0.2 - bobY - down, -0.38);
+  vmRifle.userData.flash.visible = foot.flashT > 0; vmRifle.userData.flash.material.rotation = Math.random() * 6;
+}
+buildViewmodel();
+function startFoot() {
+  foot.active = foot.used = true; foot.done = false; foot.bagT = 0; foot.slot = 2; foot.goggles = true; foot.gog = 'ok'; foot.nextFault = mission.t + 16 + Math.random() * 10;
+  const side = new V3(Math.cos(heli.yaw), 0, -Math.sin(heli.yaw));
+  foot.pos.copy(heli.pos).addScaledVector(side, 3.4); foot.pos.y = H(foot.pos.x, foot.pos.z);
+  const to = s096.root.position.clone().sub(foot.pos); foot.yaw = Math.atan2(-to.x, -to.z); foot.pitch = -0.05;
+  team[0].state = 'player';
+  radio('Doors open. You\'re on point, Hammer-1. The others go in blind behind you.', 'HAMMER ACTUAL');
+  radio('Your SCRAMBLE goggles mask its face, but they\'re a beta unit and they drop out. When they fault, eyes down (G) until they reboot.', 'HAMMER ACTUAL', '', 4);
+  radio('Click to look. WASD to walk, Shift to run. Get behind it, take the hood (3), hold F.', 'CREW CHIEF', 'crew', 9);
+}
+function exitFoot() {
+  foot.active = false; camMode = 'chase'; camYaw = 0; if (document.pointerLockElement) document.exitPointerLock?.();
+  radio(foot.done ? 'Hammer-1 aboard. Your controls. Bring us in close to it, inside seventy metres.' : 'Hammer-1 aboard. Your controls. GO!', 'CREW CHIEF', 'crew');
+  sfx('lever', 0.6);
+}
+function footKey(code) {
+  if (code === 'Digit1') { foot.goggles = !foot.goggles; foot.swap = 0.45; sfx('switch', 0.5); radio(foot.goggles ? 'SCRAMBLE on.' : 'SCRAMBLE off. You have no face masking.', 'HAMMER-1', foot.goggles ? 'crew' : 'red'); }
+  if (code === 'Digit2' && foot.slot !== 2) { foot.slot = 2; foot.swap = 0.45; sfx('switch', 0.4); }
+  if (code === 'Digit3' && foot.slot !== 3) { foot.slot = 3; foot.swap = 0.45; sfx('switch', 0.4); }
+  if (code === 'KeyR' && foot.slot === 2 && foot.ammo < 30 && foot.mags > 0 && foot.reloadT <= 0) { foot.reloadT = 2.2; sfx('lever', 0.35, 1.6); }
+  if (code === 'Tab') mapBig = !mapBig;
+}
+function fireM4() {
+  if (foot.slot !== 2 || foot.reloadT > 0 || foot.swap > 0) return;
+  if (foot.ammo <= 0) { sfx('switch', 0.5, 0.6); return; }
+  foot.ammo--; foot.recoil = 1; foot.flashT = 0.05; foot.pitch = Math.min(1.3, foot.pitch + 0.012); gunshot();
+  // rounds do nothing to it. They do make it look up.
+  const dir = new V3(0, 0, -1).applyQuaternion(camera.quaternion), hp = updHeadPos().clone().add(new V3(0, -0.6, 0));
+  const rel = hp.clone().sub(camera.position), along = rel.dot(dir), miss = rel.clone().addScaledVector(dir, -along).length();
+  if (along > 0 && along < 500 && miss < 1.4 && s096.state === 'sit') { radio('Rounds on target. No effect. It\'s screaming!', 'HAMMER ACTUAL', 'red'); trigger096('point man, after the shots'); }
+  else if (s096.state === 'sit' && Math.hypot(rel.x, rel.z) < 60 && Math.random() < 0.35) radio('Cease fire! Bullets don\'t touch it. You\'ll only make it turn.', 'HAMMER ACTUAL', 'red');
+}
+function gunshot() {
+  if (!audio.ctx) return; const ctx = audio.ctx, n = Math.floor(ctx.sampleRate * 0.35);
+  const b = ctx.createBuffer(1, n, ctx.sampleRate), dd = b.getChannelData(0);
+  for (let i = 0; i < n; i++) { const t = i / ctx.sampleRate; dd[i] = (Math.random() * 2 - 1) * Math.exp(-t * 22) + Math.sin(t * 2 * Math.PI * 70) * Math.exp(-t * 14) * 0.6; }
+  const s = ctx.createBufferSource(); s.buffer = b; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 3800; const g = ctx.createGain(); g.gain.value = 1.2;
+  s.connect(f).connect(g).connect(audio.nodes.master); s.start();
+}
+function stepFoot(dt) {
+  // the beta goggles: a warning flicker, then a few seconds of reboot with no masking
+  if (foot.goggles) {
+    if (foot.gog === 'ok' && mission.t > foot.nextFault) { foot.gog = 'warn'; foot.gogT = 1.3; beep(1200, 0.12, 0.06); radio('SCRAMBLE fault warning!', 'HAMMER-1', 'red'); }
+    else if (foot.gog === 'warn') { foot.gogT -= dt; if (foot.gogT <= 0) { foot.gog = 'fault'; foot.gogT = 2.5 + Math.random() * 2.5; } }
+    else if (foot.gog === 'fault') { foot.gogT -= dt; if (foot.gogT <= 0) { foot.gog = 'ok'; foot.nextFault = mission.t + 18 + Math.random() * 22; beep(700, 0.08, 0.04); } }
+  }
+  if (foot.reloadT > 0) { foot.reloadT -= dt; if (foot.reloadT <= 0) { foot.ammo = 30; foot.mags--; } }
+  const look = 1.6 * dt; if (key.ArrowLeft) foot.yaw += look; if (key.ArrowRight) foot.yaw -= look; if (key.ArrowUp) foot.pitch = Math.min(1.3, foot.pitch + look); if (key.ArrowDown) foot.pitch = Math.max(-1.3, foot.pitch - look);
+  const f = (key.KeyW ? 1 : 0) - (key.KeyS ? 1 : 0), sd = (key.KeyD ? 1 : 0) - (key.KeyA ? 1 : 0);
+  const run = key.ShiftLeft || key.ShiftRight, spd = run && f > 0 ? 5.4 : 2.4;
+  const fw = new V3(-Math.sin(foot.yaw), 0, -Math.cos(foot.yaw)), rt = new V3(Math.cos(foot.yaw), 0, -Math.sin(foot.yaw));
+  const mv = fw.multiplyScalar(f).add(rt.multiplyScalar(sd));
+  if (mv.lengthSq() > 0) {
+    mv.normalize().multiplyScalar(spd * dt); const nx = foot.pos.x + mv.x, nz = foot.pos.z + mv.z;
+    const blocked = treeHit(nx, nz, H(nx, nz), H(nx, nz) + 2, 0.4) || Math.hypot(nx - heli.pos.x, nz - heli.pos.z) < 2.6 || slopeAt(nx, nz) > 0.9
+      || (s096.root.visible && Math.hypot(nx - s096.root.position.x, nz - s096.root.position.z) < 1.0);   // it's solid
+    if (!blocked) { foot.pos.x = nx; foot.pos.z = nz; }
+    foot.moving = Math.min(1, foot.moving + dt * 5); foot.bob += dt * spd * 2.6;
+  } else foot.moving = Math.max(0, foot.moving - dt * 5);
+  foot.pos.y = H(foot.pos.x, foot.pos.z);
+  // the hood: within arm's reach of its head, hood in hand, hold F
+  const hp = updHeadPos(), near = Math.hypot(hp.x - foot.pos.x, hp.z - foot.pos.z);
+  if (!foot.done && s096.state === 'sit') {
+    if (foot.slot === 3 && near < 2.4 && key.KeyF) {
+      if (foot.bagT === 0) radio('Going for the head. Hood coming up.', 'HAMMER-1', 'crew');
+      foot.bagT = Math.min(1, foot.bagT + dt / 3.5); mission.bag = foot.bagT;
+      if (foot.bagT >= 1) {
+        foot.done = true; s096.state = 'bagged'; s096.bag.visible = true; mission.stage = 'pickup'; advance(5); play096('Sit', 0.6);
+        team.forEach((m) => { if (m.slot !== 0) m.state = 'hood'; });
+        radio('Hood on. Hood is ON. Subject is covered and quiet.', 'HAMMER-1', 'crew');
+        radio('Good work. Get back to the bird, Hammer-1. The team will hold it.', 'HAMMER ACTUAL', '', 2.5);
+        foot.slot = 2; foot.swap = 0.45;
+      }
+    } else if (near > 3.2) foot.bagT = Math.max(0, foot.bagT - dt * 0.5);
+  }
+  // back aboard: done, or running for your life
+  const dh = Math.hypot(heli.pos.x - foot.pos.x, heli.pos.z - foot.pos.z);
+  if (dh < 4.6 && (foot.done || s096.state === 'panic' || s096.state === 'run')) exitFoot();
+}
+function drawFootHud(g, W, Hh, d) {
+  const now = performance.now() / 1000, flick = foot.gog === 'warn' && Math.sin(now * 40) > 0;
+  // goggle housing: dark vignette, faint scanlines, green-grey tint when the unit is up
+  const vg = g.createRadialGradient(W / 2, Hh / 2, Math.min(W, Hh) * 0.35, W / 2, Hh / 2, Math.max(W, Hh) * 0.72);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.85)'); g.fillStyle = vg; g.fillRect(0, 0, W, Hh);
+  if (foot.goggles) {
+    g.fillStyle = foot.gog === 'fault' ? 'rgba(80,0,0,.10)' : 'rgba(40,70,50,.08)'; g.fillRect(0, 0, W, Hh);
+    g.fillStyle = 'rgba(0,0,0,.05)'; for (let y = 0; y < Hh; y += 3 * d) g.fillRect(0, y, W, d);
+  }
+  // face masking
+  if (foot.goggles && foot.faceSeen && foot.gog !== 'fault' && !flick && foot.swap <= 0 && !avert) {
+    const hp = updHeadPos().clone(); const q = hp.project(camera);
+    if (q.z < 1 && Math.abs(q.x) < 1.2 && Math.abs(q.y) < 1.2) {
+      const sx = (q.x * 0.5 + 0.5) * W, sy = (0.5 - q.y * 0.5) * Hh, sz = clamp(foot.facePx * 4.2, 22, 700) * d;
+      g.fillStyle = '#000'; g.fillRect(sx - sz / 2, sy - sz / 2, sz, sz);
+      const cells = 7, cs = sz / cells;
+      for (let i = 0; i < cells; i++) for (let j = 0; j < cells; j++) { const v = Math.floor(Math.random() * 70); g.fillStyle = `rgb(${v},${v},${v})`; if (Math.random() < 0.55) g.fillRect(sx - sz / 2 + i * cs, sy - sz / 2 + j * cs, cs, cs); }
+      g.strokeStyle = '#ff3b30'; g.lineWidth = 2 * d; g.strokeRect(sx - sz / 2, sy - sz / 2, sz, sz);
+      g.fillStyle = '#ff3b30'; g.font = `600 ${Math.max(10, Math.min(16, sz / d / 7)) * d}px ${MONO}`; g.textAlign = 'center'; g.fillText('FACE MASKED', sx, sy - sz / 2 - 6 * d);
+    }
+  }
+  g.textAlign = 'center'; g.font = `600 ${13 * d}px ${MONO}`; g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 3 * d;
+  const head = !foot.goggles ? ['SCRAMBLE OFF · NO FACE MASKING', '#ff6b5e'] : foot.gog === 'fault' ? [`■ SCRAMBLE FAULT · REBOOTING ${foot.gogT.toFixed(1)}s · EYES DOWN (G) ■`, '#ff3b30'] : foot.gog === 'warn' ? ['▲ SCRAMBLE FAULT IMMINENT ▲', '#ffb347'] : ['SCRAMBLE β0.9 · FACE MASKING ONLINE', '#8dffa0'];
+  g.fillStyle = head[1]; g.fillText(head[0], W / 2, 30 * d);
+  // subject bearing + range
+  const tp = s096.root.position, dist = Math.hypot(tp.x - foot.pos.x, tp.z - foot.pos.z);
+  const brg = bearingOf(tp.x - foot.pos.x, tp.z - foot.pos.z), hdg = bearingOf(-Math.sin(foot.yaw), -Math.cos(foot.yaw));
+  const rel = ((brg - hdg + 540) % 360) - 180;
+  g.font = `${12 * d}px ${MONO}`; g.fillStyle = '#cfe0d3';
+  g.fillText(`HDG ${pad3(hdg)}   ·   SCP-096 ${Math.round(dist)} m ${rel > 8 ? '→' : rel < -8 ? '←' : '↑'}`, W / 2, 50 * d);
+  // crosshair with the rifle up
+  if (foot.slot === 2 && !avert) { g.strokeStyle = 'rgba(220,255,225,.85)'; g.lineWidth = 1.5 * d; const c = 6 * d, o = 4 * d + foot.recoil * 6 * d; g.beginPath(); g.moveTo(W / 2 - o - c, Hh / 2); g.lineTo(W / 2 - o, Hh / 2); g.moveTo(W / 2 + o, Hh / 2); g.lineTo(W / 2 + o + c, Hh / 2); g.moveTo(W / 2, Hh / 2 - o - c); g.lineTo(W / 2, Hh / 2 - o); g.moveTo(W / 2, Hh / 2 + o); g.lineTo(W / 2, Hh / 2 + o + c); g.stroke(); }
+  // prompt
+  let prompt = '';
+  if (s096.state === 'run' || s096.state === 'panic') prompt = 'RUN FOR THE HELICOPTER';
+  else if (foot.done) prompt = `HOOD ON · WALK BACK TO THE HELICOPTER (${Math.round(Math.hypot(heli.pos.x - foot.pos.x, heli.pos.z - foot.pos.z))} m)`;
+  else if (dist < 2.6) prompt = foot.slot === 3 ? 'HOLD F · PULL THE HOOD OVER ITS HEAD' : 'PRESS 3 · TAKE THE HOOD';
+  else if (document.pointerLockElement !== canvas) prompt = 'CLICK TO LOOK AROUND';
+  if (prompt) { g.font = `600 ${15 * d}px ${MONO}`; g.fillStyle = '#fff'; g.fillText(prompt, W / 2, Hh * 0.68); }
+  if (foot.bagT > 0 && !foot.done) { const bw = 260 * d; g.strokeStyle = '#fff'; g.strokeRect(W / 2 - bw / 2, Hh * 0.7, bw, 10 * d); g.fillStyle = '#8dffa0'; g.fillRect(W / 2 - bw / 2, Hh * 0.7, bw * foot.bagT, 10 * d); }
+  // exposure
+  if (exposure > 0.5) { const bw = 300 * d; g.fillStyle = '#fff'; g.font = `600 ${11 * d}px ${MONO}`; g.fillText('FACE EXPOSURE', W / 2, Hh - 92 * d); g.strokeStyle = '#ff6b5e'; g.strokeRect(W / 2 - bw / 2, Hh - 86 * d, bw, 8 * d); g.fillStyle = '#ff4a3d'; g.fillRect(W / 2 - bw / 2, Hh - 86 * d, bw * exposure / 100, 8 * d); }
+  // hotbar: 1 goggles · 2 M4 · 3 hood
+  const slots = [['1', 'SCRAMBLE', foot.goggles ? (foot.gog === 'ok' ? 'ON' : 'FAULT') : 'OFF'], ['2', 'M4A1', foot.reloadT > 0 ? 'RELOAD' : `${foot.ammo}/${foot.mags * 30}`], ['3', 'HOOD', foot.done ? 'USED' : '']];
+  const sw = 118 * d, sh = 46 * d, x0 = W / 2 - sw * 1.5 - 8 * d, y0 = Hh - 64 * d;
+  slots.forEach(([k, name, sub], i) => {
+    const x = x0 + i * (sw + 8 * d), sel = (i === 1 && foot.slot === 2) || (i === 2 && foot.slot === 3), on = i === 0 && foot.goggles;
+    g.fillStyle = sel ? 'rgba(141,255,160,.22)' : 'rgba(10,14,12,.6)'; g.fillRect(x, y0, sw, sh);
+    g.strokeStyle = sel ? '#8dffa0' : on ? 'rgba(141,255,160,.6)' : 'rgba(255,255,255,.25)'; g.lineWidth = (sel ? 2 : 1) * d; g.strokeRect(x, y0, sw, sh);
+    g.textAlign = 'left'; g.fillStyle = '#8dffa0'; g.font = `600 ${11 * d}px ${MONO}`; g.fillText(k, x + 6 * d, y0 + 14 * d);
+    g.fillStyle = '#fff'; g.font = `600 ${12 * d}px ${MONO}`; g.fillText(name, x + 20 * d, y0 + 20 * d);
+    g.fillStyle = sub === 'FAULT' || sub === 'OFF' ? '#ff6b5e' : '#cfe0d3'; g.font = `${11 * d}px ${MONO}`; g.fillText(sub, x + 20 * d, y0 + 36 * d);
+  });
+  g.textAlign = 'left'; g.shadowBlur = 0;
 }
 
 // procedural gait, all in the character's own frame (+Z forward, +X across): forward swing is a negative turn about X
@@ -1616,7 +1822,7 @@ function poseOperator(m, dt) {
 function stepTeam(dt) {
   const tp = s096.root.position;
   for (const m of team) {
-    if (m.state === 'aboard') { m.g.visible = false; m.blind.visible = false; continue; }
+    if (m.state === 'aboard' || m.state === 'player') { m.g.visible = false; m.blind.visible = false; continue; }
     m.g.visible = true; m.blind.visible = false;
     let goal = null, speed = 2.0;
     if (m.state === 'walk' || m.state === 'hood') {
@@ -1654,11 +1860,11 @@ function stepMission(dt, info) {
       mission.stage = 'team'; advance(4); mission.deployedAt = heli.pos.clone();
       team.forEach((m, i) => { m.state = 'walk'; m.home = heli.pos.clone(); m.pos.set(heli.pos.x + Math.cos(heli.yaw) * 2.2 + (i - 2.5) * 0.9, 0, heli.pos.z - Math.sin(heli.yaw) * 2.2 + (i % 2) * 0.8); });
       sfx('lever', 0.6);
-      radio('Doors open. Blindfolds on, hands on shoulders. Moving.', 'HAMMER ACTUAL');
+      startFoot();
       if (mission.inWedge) radio('HAMMER 2, you set down in its sightline. If it so much as lifts its head, eyes down!', 'HAMMER ACTUAL', 'red', 4);
     }
   }
-  if (mission.stage === 'team') {
+  if (mission.stage === 'team' && !foot.used) {
     const lead = team[0];
     if (lead.state === 'hood' && s096.state === 'sit') {
       if (mission.bag === 0) radio('On it. I can hear it breathing. Hood coming up.', 'HAMMER ACTUAL');
@@ -1673,8 +1879,8 @@ function stepMission(dt, info) {
     }
   }
   if (mission.stage === 'pickup') {
-    if (heli.landed && d096 < 70) {
-      if (mission.board === 0) { radio('Walking it to you. Keep the rotor turning.', 'HAMMER ACTUAL'); team.forEach((m) => { m.state = 'board'; }); }
+    if (heli.landed && d096 < 70 && !foot.active) {
+      if (mission.board === 0) { radio('Walking it to you. Keep the rotor turning.', 'HAMMER ACTUAL'); team.forEach((m) => { if (!(foot.used && m.slot === 0)) m.state = 'board'; }); }
       mission.board = Math.min(1, mission.board + dt / 9);
       const r = s096.root.position; const to = new V3(heli.pos.x - r.x, 0, heli.pos.z - r.z); const dd = to.length();
       if (dd > 4) { to.divideScalar(dd); r.addScaledVector(to, Math.min(dd, 1.2 * dt)); r.y = H(r.x, r.z); s096.root.rotation.y = Math.atan2(to.x, to.z); play096('Walk', 0.5); }
@@ -1704,7 +1910,13 @@ function shake(k) {
 function updateCamera(dt) {
   heliRoot.position.copy(heli.pos); heliRoot.quaternion.copy(heliQuat());
   heliRoot.updateMatrixWorld(true);
-  if (camMode === 'chase') {
+  if (foot.active) {
+    const bob = Math.sin(foot.bob) * 0.035 * foot.moving, sway = Math.cos(foot.bob * 0.5) * 0.02 * foot.moving;
+    camera.position.set(foot.pos.x + Math.cos(foot.yaw) * sway, foot.pos.y + 1.68 + bob, foot.pos.z - Math.sin(foot.yaw) * sway);
+    camera.rotation.set(foot.pitch + foot.recoil * 0.04, foot.yaw, 0, 'YXZ'); camera.fov = 72;
+    if (camera.near !== 0.08) { camera.near = 0.08; camera.far = 26000; }
+    viewmodel.visible = true; updateViewmodel(dt);
+  } else if (camMode === 'chase') {
     if (!dragging) { camYaw *= Math.pow(0.6, dt); }
     const yaw = heli.yaw + camYaw, dist = 24;
     const want = new V3(heli.pos.x + Math.sin(yaw) * dist * Math.cos(camPitch), heli.pos.y + 4 + Math.sin(camPitch) * dist, heli.pos.z + Math.cos(yaw) * dist * Math.cos(camPitch));
@@ -1720,6 +1932,7 @@ function updateCamera(dt) {
     shake(1);
   }
   camera.updateProjectionMatrix();
+  if (!foot.active) { viewmodel.visible = false; if (camera.near !== 0.5) { camera.near = 0.5; camera.far = 60000; } camera.rotation.order = 'XYZ'; }
   if (debugCam) { camera.position.copy(debugCam.p); camera.lookAt(debugCam.t); camera.fov = debugCam.fov || 35; camera.updateProjectionMatrix(); }
   // nose camera
   const pod = podLocal.clone().applyMatrix4(heliRoot.matrixWorld);
@@ -1817,12 +2030,18 @@ function simulate(dt) {
   // the rule
   const p = camPanel();
   expoMain = avert ? { e: 0, px: 0 } : exposureFrom(camera, innerHeight);
-  expoCam = avert || !flir.on ? { e: 0, px: 0 } : exposureFrom(flir.cam, p.h);
+  expoCam = avert || !flir.on || foot.active ? { e: 0, px: 0 } : exposureFrom(flir.cam, p.h);
+  if (foot.active) {
+    stepFoot(dt);
+    foot.faceSeen = expoMain.px > 0; foot.facePx = expoMain.px;
+    foot.masked = foot.goggles && foot.gog !== 'fault' && foot.swap <= 0;
+    if (foot.masked) expoMain = { e: 0, px: expoMain.px };
+  }
   const e = expoMain.e + expoCam.e;
   if (e > 0) exposure = Math.min(100, exposure + Math.min(70, e * 45) * dt); else exposure = Math.max(0, exposure - 16 * dt);
   heli.maxExpo = Math.max(heli.maxExpo, exposure);
   if (exposure > 1 && Math.floor(mission.t * 5) !== Math.floor((mission.t - dt) * 5)) beep(600 + exposure * 8, 0.05, 0.04);
-  if (exposure >= 100) trigger096(expoCam.e > expoMain.e ? 'camera feed' : 'canopy');
+  if (exposure >= 100) trigger096(foot.active ? 'point man, SCRAMBLE was down' : expoCam.e > expoMain.e ? 'camera feed' : 'canopy');
   // strobe blink
   strobe.visible = s096.state !== 'loaded' && (mission.t % 1.1) < 0.09;
   // dust under the rotor
@@ -1851,14 +2070,14 @@ function render(dt) {
   renderer.shadowMap.needsUpdate = true;
   { const p = camPanel(), w = Math.round(clamp(p.w * pr, 160, flir.full ? 1600 : 900)), h = Math.round(w * 0.75); if (camRT.width !== w) camRT.setSize(w, h); }
   renderer.setRenderTarget(null); renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
-  if (flir.full && running && !avert) {
+  if (flir.full && running && !avert && !foot.active) {
     for (const gf of grassFields) gf.visible = false;
     renderer.setRenderTarget(camRT); renderer.render(scene, flir.cam); renderer.setRenderTarget(null); renderer.setViewport(0, 0, innerWidth, innerHeight);
     eoMat.uniforms.uTime.value = performance.now() / 1000; renderer.render(eoScene, eoCam);
   } else {
     if (post) post.draw(scene, camera); else renderer.render(scene, camera);
     renderer.setRenderTarget(null); renderer.setViewport(0, 0, innerWidth, innerHeight);
-    if (running && flir.on && !avert) {
+    if (running && flir.on && !avert && !foot.active) {
       for (const gf of grassFields) gf.visible = false;          // the TV camera can't resolve blades; skip them
       renderer.setRenderTarget(camRT); renderer.render(scene, flir.cam); renderer.setRenderTarget(null);
       const p = camPanel(); renderer.setScissorTest(true); renderer.setScissor(p.x, innerHeight - p.y - p.h, p.w, p.h); renderer.setViewport(p.x, innerHeight - p.y - p.h, p.w, p.h);
@@ -1944,7 +2163,7 @@ window.__game = {
   get exposure() { return exposure; }, get expo() { return { main: expoMain, cam: expoCam }; },
   step(sec = 1, dt = 1 / 30) { const n = Math.round(sec / dt); for (let i = 0; i < n; i++) simulate(dt); render(dt); return this.snap(); },
   snap() { return { stage: mission.stage, obj: mission.objIdx, t: +mission.t.toFixed(1), pos: heli.pos.toArray().map((v) => +v.toFixed(1)), agl: +(heli.pos.y - H(heli.pos.x, heli.pos.z)).toFixed(1), col: +heli.col.toFixed(2), landed: heli.landed, crashed: heli.crashed, s096: s096.state, face: Math.round(faceBearing()), exposure: +exposure.toFixed(1), ended: mission.ended, bag: +mission.bag.toFixed(2), board: +mission.board.toFixed(2), fuel: Math.round(heli.fuel) }; },
-  set debugCam(v) { debugCam = v; }, play096, renderScream, audio,
+  set debugCam(v) { debugCam = v; }, play096, renderScream, audio, foot, startFoot, fireM4, holdHeight(on) { heli.altHold = on ? Math.max(3, heli.pos.y - H(heli.pos.x, heli.pos.z)) : null; },
   trigger: trigger096, setFace(b) { s096.yaw = s096.yawTo = yawForBearing(b); s096.root.rotation.y = s096.yaw; },
 };
 requestAnimationFrame(frame);

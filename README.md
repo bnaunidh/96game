@@ -18,6 +18,8 @@ You fly the UH-60M **"HAMMER 2"** for MTF Nu-7. SCP-096 broke out of a crashed t
 | Q E | pedals (yaw) |
 | Shift / Ctrl (or R / F) | collective up / down |
 | H | hover hold (auto-level and stop drifting) |
+| V | height hold: keeps your radar altitude, looks ahead over ridges; Shift/Ctrl move the held height, take it to 0 to land |
+| **On foot** | WASD walk, Shift run, mouse look (click first), 1 SCRAMBLE goggles, 2 M4 (R reload), 3 hood, hold F to hood it, G eyes down |
 | Arrows, Z X, wheel | slew / zoom the nose camera |
 | C | cue the camera to the IR strobe |
 | T | camera full screen |
